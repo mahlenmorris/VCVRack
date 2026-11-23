@@ -334,8 +334,12 @@ A trigger to this Input activates Signal Activated Recording.
 Pressing this activates Signal Activated Recording. Pressing it again while waiting for a signal or while recording cancels the recording without saving.
 
 ### Menu Options
-#### Signal not changing ends SAR recording (MemoryCV)
-Enabled by default. When Brainwash is connected to a MemoryCV, SAR waits for any CV channel to move by more than THRESH from its resting voltage to start recording, and ends recording when all channels remain within THRESH for STOP AFTER seconds.
+#### MemoryCV SAR stops when
+When Brainwash is connected to a MemoryCV, this submenu chooses how SAR detects signal activity and silence (using THRESH as the tolerance):
+* **All values zero for STOP AFTER seconds** - Starts when any L or R channel exceeds THRESH from 0V, and stops when all L and R channels stay within THRESH of 0V for STOP AFTER seconds.
+* **L values zero for STOP AFTER seconds** - Starts when any L channel exceeds THRESH from 0V, and stops when all L channels stay within THRESH of 0V for STOP AFTER seconds (R is recorded, but ignored for start/stop detection).
+* **R values zero for STOP AFTER seconds** - Starts when any R channel exceeds THRESH from 0V, and stops when all R channels stay within THRESH of 0V for STOP AFTER seconds (L is recorded, but ignored for start/stop detection). This is useful when recording V/Oct + GATE; if GATE is the R channel, then SAR only ends when notes are no longer being played.
+* **All values unchanged for STOP AFTER seconds** (default) - Starts when any L or R channel moves by more than THRESH from its resting voltage, and stops when all L and R channels remain within THRESH of their last changed value for STOP AFTER seconds.
 
 
 ### Bypass Behavior

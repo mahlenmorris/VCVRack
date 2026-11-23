@@ -337,6 +337,13 @@ struct Brainwash : Module {
     SAR_RECORDING            // Recording until STOP_AFTER seconds of silence.
   };
 
+  enum CVStopCondition {
+    ALL_ZERO,       // All L and R channels within THRESH of 0V.
+    LEFT_ZERO,      // All L channels within THRESH of 0V.
+    RIGHT_ZERO,     // All R channels within THRESH of 0V.
+    ALL_UNCHANGED   // All L and R channels unchanged within THRESH.
+  };
+
   // We look for the nearest Memory every NN samples. This saves CPU time.
   int find_memory_countdown = 0;
   std::shared_ptr<Buffer> buffer;
@@ -370,7 +377,7 @@ struct Brainwash : Module {
   dsp::SchmittTrigger sar_trigger;
   SARRecordingState sar_recording_state;
   int silent_samples_so_far;
-  bool unchanging_means_silent = true;
+  CVStopCondition cv_stop_condition = ALL_UNCHANGED;
   // The "SAR Anchors" are the set of voltages our inputs need to stay near to
   // be considered "unchanged".
   bool sar_anchor_initialized = false;
@@ -447,15 +454,18 @@ struct Brainwash : Module {
 
   json_t* dataToJson() override {
     json_t* rootJ = json_object();
-    json_object_set_new(rootJ, "cv_change_detection",
-                        json_boolean(unchanging_means_silent));
+    json_object_set_new(rootJ, "cv_stop_condition",
+                        json_integer(cv_stop_condition));
     return rootJ;
   }
 
   void dataFromJson(json_t* rootJ) override {
-    json_t* cv_changeJ = json_object_get(rootJ, "cv_change_detection");
-    if (cv_changeJ) {
-      unchanging_means_silent = json_is_true(cv_changeJ);
+    json_t* cv_stopJ = json_object_get(rootJ, "cv_stop_condition");
+    if (cv_stopJ) {
+      int val = json_integer_value(cv_stopJ);
+      if (val >= ALL_ZERO && val <= ALL_UNCHANGED) {
+        cv_stop_condition = static_cast<CVStopCondition>(val);
+      }
     }
     // In case the button states were saved while any of these were triggered.
     params[RECORD_BUTTON_PARAM].setValue(0.0f);
@@ -469,53 +479,74 @@ struct Brainwash : Module {
   // signal has become inactive.
   bool isSignalActive(const float* left_v, int l_chans, const float* right_v,
                       int r_chans, float threshold, bool is_cv) {
-    if (is_cv && unchanging_means_silent) {
-      if (!sar_anchor_initialized) {
-        // Set the anchor voltages.
-        for (int c = 0; c < PORT_MAX_CHANNELS; ++c) {
-          sar_anchor_left[c] = (c < l_chans) ? left_v[c] : 0.0f;
-          sar_anchor_right[c] = (c < r_chans) ? right_v[c] : 0.0f;
+    CVStopCondition condition = is_cv ? cv_stop_condition : ALL_ZERO;
+    switch (condition) {
+      case ALL_UNCHANGED: {
+        if (!sar_anchor_initialized) {
+          // Set the anchor voltages.
+          for (int c = 0; c < PORT_MAX_CHANNELS; ++c) {
+            sar_anchor_left[c] = (c < l_chans) ? left_v[c] : 0.0f;
+            sar_anchor_right[c] = (c < r_chans) ? right_v[c] : 0.0f;
+          }
+          sar_anchor_initialized = true;
+          return false;
         }
-        sar_anchor_initialized = true;
-        return false;
-      }
-      bool changed = false;
-      // Check left side.
-      for (int c = 0; c < l_chans; ++c) {
-        if (std::fabs(left_v[c] - sar_anchor_left[c]) > threshold) {
-          changed = true;
-          break;
-        }
-      }
-      if (!changed) {
-        // Check right side.
-        for (int c = 0; c < r_chans; ++c) {
-          if (std::fabs(right_v[c] - sar_anchor_right[c]) > threshold) {
+        bool changed = false;
+        // Check left side.
+        for (int c = 0; c < l_chans; ++c) {
+          if (std::fabs(left_v[c] - sar_anchor_left[c]) > threshold) {
             changed = true;
             break;
           }
         }
-      }
-      if (changed) {
-        // If either side changed, reset the anchor voltages.
-        for (int c = 0; c < PORT_MAX_CHANNELS; ++c) {
-          sar_anchor_left[c] = (c < l_chans) ? left_v[c] : 0.0f;
-          sar_anchor_right[c] = (c < r_chans) ? right_v[c] : 0.0f;
+        if (!changed) {
+          // Check right side.
+          for (int c = 0; c < r_chans; ++c) {
+            if (std::fabs(right_v[c] - sar_anchor_right[c]) > threshold) {
+              changed = true;
+              break;
+            }
+          }
         }
-      }
-      return changed;
-    } else {
-      for (int c = 0; c < l_chans; ++c) {
-        if (std::fabs(left_v[c]) > threshold) {
-          return true;
+        if (changed) {
+          // If either side changed, reset the anchor voltages.
+          for (int c = 0; c < PORT_MAX_CHANNELS; ++c) {
+            sar_anchor_left[c] = (c < l_chans) ? left_v[c] : 0.0f;
+            sar_anchor_right[c] = (c < r_chans) ? right_v[c] : 0.0f;
+          }
         }
+        return changed;
       }
-      for (int c = 0; c < r_chans; ++c) {
-        if (std::fabs(right_v[c]) > threshold) {
-          return true;
+      case LEFT_ZERO: {
+        for (int c = 0; c < l_chans; ++c) {
+          if (std::fabs(left_v[c]) > threshold) {
+            return true;
+          }
         }
+        return false;
       }
-      return false;
+      case RIGHT_ZERO: {
+        for (int c = 0; c < r_chans; ++c) {
+          if (std::fabs(right_v[c]) > threshold) {
+            return true;
+          }
+        }
+        return false;
+      }
+      case ALL_ZERO:
+      default: {
+        for (int c = 0; c < l_chans; ++c) {
+          if (std::fabs(left_v[c]) > threshold) {
+            return true;
+          }
+        }
+        for (int c = 0; c < r_chans; ++c) {
+          if (std::fabs(right_v[c]) > threshold) {
+            return true;
+          }
+        }
+        return false;
+      }
     }
   }
 
@@ -856,9 +887,26 @@ struct BrainwashWidget : ModuleWidget {
     Brainwash* module = dynamic_cast<Brainwash*>(this->module);
     if (module) {
       menu->addChild(new MenuSeparator);
-      menu->addChild(createBoolPtrMenuItem(
-          "SAR recording ends when all signals stop changing (for MemoryCV)",
-          "", &module->unchanging_means_silent));
+      std::pair<std::string, Brainwash::CVStopCondition> cv_stop_conditions[] =
+          {{"All values zero for STOP AFTER seconds", Brainwash::ALL_ZERO},
+           {"L values zero for STOP AFTER seconds", Brainwash::LEFT_ZERO},
+           {"R values zero for STOP AFTER seconds", Brainwash::RIGHT_ZERO},
+           {"All values unchanged for STOP AFTER seconds",
+            Brainwash::ALL_UNCHANGED}};
+
+      MenuItem* cv_stop_menu = createSubmenuItem(
+          "MemoryCV SAR stops when", "", [=](Menu* menu) {
+            for (const auto& item : cv_stop_conditions) {
+              menu->addChild(createCheckMenuItem(
+                  item.first, "",
+                  [=]() { return item.second == module->cv_stop_condition; },
+                  [=]() {
+                    module->cv_stop_condition = item.second;
+                    module->sar_anchor_initialized = false;
+                  }));
+            }
+          });
+      menu->addChild(cv_stop_menu);
     }
     // Be a little clearer how to make this module do anything.
     menu->addChild(new MenuSeparator);
