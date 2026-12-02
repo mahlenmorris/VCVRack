@@ -757,6 +757,30 @@ struct Brainwash : Module {
           if (silent_samples_so_far >= max_silent_samples || hit_max_length) {
             int endpoint =
                 std::max(0, recording_position - silent_samples_so_far);
+            if (buffer->cv_rate && args.sampleRate > 1.0f) {
+              // For MemoryCV, RecordSample() writes each 1ms CV frame at its
+              // midpoint. Make sure the trimmed endpoint includes the CV frame
+              // that actually sampled the final value (e.g., a gate dropping
+              // from 10V to 0V).
+              int final_val_pos =
+                  (cv_stop_condition == ALL_UNCHANGED ||
+                   silent_samples_so_far == 0)
+                      ? endpoint
+                      : std::min(recording_position, endpoint + 1);
+              int cv_bin =
+                  trunc((double)final_val_pos * CV_SAMPLE_RATE / args.sampleRate);
+              int writable_pos = trunc((double)(cv_bin + 0.5) * args.sampleRate /
+                                       CV_SAMPLE_RATE);
+              if (final_val_pos > writable_pos) {
+                // The transition happened after this CV frame's midpoint, so
+                // the new value was written in the next CV frame.
+                int next_writable_pos = trunc(
+                    (double)(cv_bin + 1.5) * args.sampleRate / CV_SAMPLE_RATE);
+                endpoint = std::min(recording_position, next_writable_pos);
+              } else {
+                endpoint = final_val_pos;
+              }
+            }
             worker->InitiateReplacement(endpoint, buffer);
             sar_recording_state = SAR_NOT_RECORDING;
             params[SAR_BUTTON_PARAM].setValue(0.0f);
