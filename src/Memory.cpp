@@ -59,6 +59,7 @@ struct PrepareTask {
   std::vector<std::string>* loadable_files;
   StochasticTelegraph::MRUType mru_type;
   bool update_mru;
+  AudioFileFormat file_format;
   FileOperationReporting* status;  // Owned by module.
 
   PrepareTask(const Type the_type)
@@ -70,6 +71,7 @@ struct PrepareTask {
         right_channels{1},
         loadable_files{nullptr},
         update_mru{false},
+        file_format{AudioFileFormat::Wave},
         status{nullptr} {}
 
   ~PrepareTask() {}
@@ -96,9 +98,12 @@ struct PrepareTask {
     return task;
   }
 
-  static PrepareTask* SaveFileTask(const std::string& file_path) {
+  static PrepareTask* SaveFileTask(
+      const std::string& file_path,
+      AudioFileFormat file_format = AudioFileFormat::Wave) {
     PrepareTask* task = new PrepareTask(SAVE_FILE);
     task->str1 = file_path;
+    task->file_format = file_format;
     return task;
   }
 
@@ -392,14 +397,7 @@ struct BufferChangeThread {
                 }
 
                 // SLOW: this call can take many seconds.
-                bool worked = false;
-                if (rack::string::endsWith(rack::string::lowercase(task->str1),
-                                           ".csv")) {
-                  worked = audio_file.save(task->str1, AudioFileFormat::CSV);
-                } else {
-                  // Wave file (implicit).
-                  worked = audio_file.save(task->str1);
-                }
+                bool worked = audio_file.save(task->str1, task->file_format);
 
                 busy = false;
                 if (worked) {
@@ -1207,8 +1205,14 @@ struct Memory : BufferedModule {
             FileOperationReporting* reporter = new FileOperationReporting();
             reporters.push_back(reporter);
 
+            // Since the file name is sent to us, we use it to decide if it's
+            // CSV.
+            AudioFileFormat file_format =
+                rack::string::endsWith(rack::string::lowercase(next), ".csv")
+                    ? AudioFileFormat::CSV
+                    : AudioFileFormat::Wave;
             BufferTask* task = BufferTask::SaveFileTask(
-                reporter, system::join(save_folder_name, next));
+                reporter, system::join(save_folder_name, next), file_format);
             if (!module_buffer_queue.tasks.push(task)) {
               std::string message =
                   "ERROR: Queue is full, cannot save '" + next + "'.";
@@ -1307,8 +1311,8 @@ struct Memory : BufferedModule {
                 reporter = new FileOperationReporting();
                 reporters.push_back(reporter);
               }
-              BufferTask* save_task =
-                  BufferTask::SaveFileTask(reporter, task->str1);
+              BufferTask* save_task = BufferTask::SaveFileTask(
+                  reporter, task->str1, task->file_format);
               delete task;
               if (!module_buffer_queue.tasks.push(save_task)) {
                 std::string message = "ERROR: Queue is full, cannot save '" +
@@ -1504,7 +1508,7 @@ struct Memory : BufferedModule {
     return (path_string);
   }
 
-  std::string selectSaveFile(const std::string& file_type) {
+  std::string selectSaveFile(AudioFileFormat file_format) {
     std::string path_string = "";
     // I like things that default file names to a time stamp.
     char date_buffer[80];
@@ -1514,13 +1518,17 @@ struct Memory : BufferedModule {
     struct tm* localTime = localtime(&unixTime);
     strftime(date_buffer, sizeof(date_buffer), "Memory %Y-%m-%d %H-%M-%S.",
              localTime);
-    strcat(date_buffer, file_type.c_str());
 
     osdialog_filters* filter_pattern;
-    if (file_type.compare("wav") == 0) {
-      filter_pattern = wav_filter;
-    } else {
+    std::string expected_ext;
+    if (file_format == AudioFileFormat::CSV) {
+      strcat(date_buffer, "csv");
       filter_pattern = csv_filter;
+      expected_ext = ".csv";
+    } else {
+      strcat(date_buffer, "wav");
+      filter_pattern = wav_filter;
+      expected_ext = ".wav";
     }
 
     // Default to save folder. If not set, default to load_folder.
@@ -1534,6 +1542,14 @@ struct Memory : BufferedModule {
     if (path != NULL) {
       path_string.assign(path);
       std::free(path);  // Required by osdialog_file().
+
+      if (!rack::string::endsWith(rack::string::lowercase(path_string),
+                                  expected_ext)) {
+        if (!path_string.empty() && path_string.back() == '.') {
+          path_string.pop_back();
+        }
+        path_string += expected_ext;
+      }
     }
     return (path_string);
   }
@@ -1601,16 +1617,16 @@ struct MenuItemPickSaveFolder : MenuItem {
 
 struct MenuItemPickSaveFile : MenuItem {
   Memory* module = nullptr;
-  std::string file_type;
+  AudioFileFormat file_format;
 
-  MenuItemPickSaveFile(const std::string& type) : file_type{type} {}
+  explicit MenuItemPickSaveFile(AudioFileFormat format) : file_format{format} {}
 
   void onAction(const event::Action& e) override {
-    std::string file_path = module->selectSaveFile(file_type);
+    std::string file_path = module->selectSaveFile(file_format);
     if (file_path != "") {
       // We set this even if it's the same path as before. This gives the user a
       // gesture to update the list.
-      PrepareTask* task = PrepareTask::SaveFileTask(file_path);
+      PrepareTask* task = PrepareTask::SaveFileTask(file_path, file_format);
       if (!module->widget_module_queue.tasks.push(task)) {
         delete task;
       }
@@ -1944,13 +1960,13 @@ struct MemoryWidget : ModuleWidget {
     menu->addChild(menu_item_save_folder);
 
     MenuItemPickSaveFile* menu_item_save_file_wav =
-        new MenuItemPickSaveFile("wav");
+        new MenuItemPickSaveFile(AudioFileFormat::Wave);
     menu_item_save_file_wav->text = "Save to WAV File...";
     menu_item_save_file_wav->module = module;
     menu->addChild(menu_item_save_file_wav);
 
     MenuItemPickSaveFile* menu_item_save_file_csv =
-        new MenuItemPickSaveFile("csv");
+        new MenuItemPickSaveFile(AudioFileFormat::CSV);
     menu_item_save_file_csv->text = "Save to CSV File...";
     menu_item_save_file_csv->module = module;
     menu->addChild(menu_item_save_file_csv);

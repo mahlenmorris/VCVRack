@@ -74,6 +74,9 @@ struct StringQueue {
   SpScLockFreeQueue<std::string, 30> lines;
 };
 
+// Moved from AudioFile.h so BufferTask can use it without circular includes.
+enum class AudioFileFormat { Error, NotLoaded, Wave, CSV, Aiff };
+
 // Data structures for background threads to communicate with the module.
 // This is less something to DO and more of a channel of communications
 // between two threads.
@@ -116,6 +119,7 @@ struct BufferTask {
   bool smooth_endpoints;
   int left_channels;
   int right_channels;
+  AudioFileFormat file_format;
   FileOperationReporting* status;  // Owned by module.
 
   explicit BufferTask(const Type the_type)
@@ -127,12 +131,14 @@ struct BufferTask {
         smooth_endpoints{false},
         left_channels{1},
         right_channels{1},
+        file_format{AudioFileFormat::Wave},
         status{nullptr} {}
 
   ~BufferTask();
 
-  static BufferTask* SaveFileTask(FileOperationReporting* status,
-                                  const std::string& file_path);
+  static BufferTask* SaveFileTask(
+      FileOperationReporting* status, const std::string& file_path,
+      AudioFileFormat file_format = AudioFileFormat::Wave);
 
   static BufferTask* ReplaceTask(float* new_left, float* new_right,
                                  FileOperationReporting* status,

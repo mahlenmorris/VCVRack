@@ -61,7 +61,6 @@
 #include <vector>
 
 #include "buffered.hpp"  // For Buffer.
-
 // And this pulls in the VCV Rack API as well.
 
 // disable some warnings on Windows
@@ -77,18 +76,7 @@ _Pragma("GCC diagnostic push")
                 _Pragma("GCC diagnostic ignored \"-Wstrict-aliasing\"")
 #endif
 
-    //=============================================================
-    /** The different types of audio file, plus some other types to
-     * indicate a failure to load a file, or that one hasn't been
-     * loaded yet
-     */
-    enum class AudioFileFormat {
-      Error,
-      NotLoaded,
-      Wave,
-      CSV,
-      Aiff
-    };
+// AudioFileFormat is defined in buffered.hpp to avoid circular includes.
 
 //=============================================================
 template <class T>

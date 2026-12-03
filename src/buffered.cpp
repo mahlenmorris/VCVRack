@@ -203,10 +203,12 @@ BufferTask::~BufferTask() {
 }
 
 BufferTask* BufferTask::SaveFileTask(FileOperationReporting* status,
-                                     const std::string& file_path) {
+                                     const std::string& file_path,
+                                     AudioFileFormat file_format) {
   BufferTask* task = new BufferTask(SAVE_FILE);
   task->status = status;
   task->str1 = file_path;
+  task->file_format = file_format;
   return task;
 }
 
