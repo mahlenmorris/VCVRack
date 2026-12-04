@@ -69,8 +69,6 @@ The basis of any Memory ensemble dealing with audio signals is exactly one Memor
 
 A Memory by itself cannot play or record audio. It is solely where the stereo audio data is stored and can be retrieved.
 
-Most modules treat the Memory audio data as a circular loop; typically, moving past the arrives at the beginning of the audio.
-
 ### Video Demos
 * [Loading Files into Memory](https://www.youtube.com/watch?v=MvuQLtUkY4w)
 * [Loading and Saving in Memory](https://www.youtube.com/watch?v=fw6dk4pGn1s)
@@ -176,9 +174,9 @@ A standard dialog box to save files will appear. The entire current contents of 
 # MemoryCV
 The basis of a MemoryCV ensemble dealing with CV signals is exactly one MemoryCV module. Whichever MemoryCV module is closest to the left side of the other modules in the ensemble is the one used by the ensemble.
 
-A MemoryCV by itself cannot play or record control voltage signals. It is solely where the two CV data signals are stored and can be retrieved.
+A MemoryCV by itself cannot play or record control voltage signals. It is solely where the CV data signals are stored and can be retrieved.
 
-Most modules treat the MemoryCV data as a circular loop; typically, moving past the arrives at the beginning of the signals.
+Unlike Memory, MemoryCV can store polyphonic data. Both the L and R inputs and outputs of modules connected to a MemoryCV can store up to 16 channels of CV data. So, for example, the V/Oct and Gate signals from a polyphonic keyboard can be recorded to a MemoryCV, saved to either a .wav or .csv file, and then loaded back into the same or another MemoryCV.
 
 ### Video Demos
 *  [Omri Cohen](https://www.youtube.com/@OmriCohen-Music)'s short demo regarding the [MemoryCV module](https://www.youtube.com/watch?v=r3QMHA-M_ZM&t=40s).
@@ -244,8 +242,10 @@ Using the OS file browser, select a WAV and [CSV](#csv-files) file to load into 
 Select a folder to Save WAV or [CSV](#csv-files) files to. Once this is done, any inputs to the SAVE Tipsy input will be relative to this folder.  
 #### Save to WAV File...
 A standard dialog box to save files will appear. The entire current contents of the MemoryCV buffer will be saved as a WAV file.
+
+Note that if either of the L or R inputs were polyphonic, then the saved WAV file will have that polyphony preserved; the same is true of any subsequent loads of that WAV file. It's entirely possible that not every program will be able to correctly interpret multi-channel WAV files, though Audacity can. Of course, since this is probablY CV data, it's not all that interesting as an audio-to-your-ears source anyway.
 #### Save to CSV File...
-A standard dialog box to save files will appear. The entire current contents of the MemoryCV buffer will be saved as [a CSV file](#csv-files). Note that CSV files cannot be edited or played back by audio software. But CSV does make it easy to precisely edit CV signals.
+A standard dialog box to save files will appear. The entire current contents of the MemoryCV buffer will be saved as [a CSV file](#csv-files). Note that WAV files are typically smaller than the corresponding [CSV files](#csv-files), and that CSV files cannot be edited or played back by audio software. But CSV does make it easy to *precisely* edit CV signals in a text editor, spreadsheet editor, or with another program.
 
 ### Related Modules
 * T's [Spellbook](https://library.vcvrack.com/TMT/Spellbook) can also do textfile-to-signal conversion, uses a more versatile syntax than just numbers, and outputs 16 channels. 
@@ -349,6 +349,11 @@ If Bypass is enabled, Brainwash will stop recording internally.
 A module for displaying both a representation of the audio data in Memory (or CV data in MemoryCV) and showing the positions of the Embellish, Fixation, and Ruminate heads.
 
 You can have multiple Depict modules in the same ensemble; they will show identical information.
+
+A Depict can be streched wider by the handle on the right side. This is most useful when Depict is attached to a MemoryCV holding polyphonic signals.
+
+![Depict at three different widths](images/DepictThreeWidths.png)
+
 ### Example
 
 ![Depict Example](images/DepictExample.png)
@@ -405,8 +410,10 @@ Below this is a display showing this position in either:
 Embellish will record audio if either the button has been pressed into the Recording position or a while a gate is being received by the RECORD input.
 #### OUT (Left and Right)
 To facilitate sound-on-sound techniques and other techniques of manipulation, there are OUT (Left and Right) outputs, which can be routed to any processing you desire and then routed back to the IN inputs.
+When attached to a MemoryCV, these can be polyphonic.
 #### IN (Left and Right)
 While running, the Embellish module writes whatever signal is arriving in the IN (Left and Right) inputs to the Memory. If no signal is present or the cables are disconnected, it will zero out where it is writing to.
+When attached to a MemoryCV, these can be polyphonic.
 
 ### Menu Options
 
@@ -468,7 +475,7 @@ many other modules. More precisely, when SPEED input + knob == 1, then Ruminate 
 
 The knob goes from -10V to 10V.
 #### OUT (Left and Right)
-If Ruminate is playing, the audio output is emitted here.
+If Ruminate is playing, the audio or CV output is emitted here. When attached to a MemoryCV, these can be polyphonic.
 
 ### Menu Options
 #### Fade on Move
@@ -593,7 +600,7 @@ many other modules. More precisely, when SPEED input + knob == 1, then Fixation 
 
 The knob goes from -10V to 10V.
 #### OUT (Left and Right)
-If Fixation is playing, the audio output is emitted here.
+If Fixation is playing, the audio or CV output is emitted here. When attached to a MemoryCV, these can be polyphonic. 
 
 ### Menu Options
 #### Fade on Move
@@ -631,7 +638,8 @@ If Bypass is enabled, Fixation will stop playing. However, turning Fixation on a
 While any Ensemble can use either a Memory or a MemoryCV module on the left side, there are differences in how they behave:
 
 * Sample rate: Memory uses the VCV Rack sample rate at the time it is created. MemoryCV is always 1000 Hz.
-* RAM usage and file sizes. Due to the lower sample rate, MemoryCV will use far less RAM and write much smaller files.
+* RAM usage and file sizes. Due to the lower sample rate, MemoryCV will use less RAM and write much smaller files.
+* The signals saved and played back by a MemoryCV can be polyphonic, with up to 16 channels on both the L and R side. The L and R audio signals that Memory saves and plays back are mono.
 * To avoid transients and pops, Memory does smoothing of transitions between recorded sections. MemoryCV does not, as it might lead to undesirable values (like pitches between two values).
 * Another way that Memory avoids pops is by ducking the volume of a playback head when passing a recording head. MemoryCV does not do this.
 * During playback, if the playback head is between samples (which often happens if playing at speeds other than "1"), then the module has to decide whether or not to create an intermediate value between the two nearest samples (known as "interpolation"). If using a Memory, then this will occur, since audio sounds fine that way. When using a MemoryCV, it will not does not do interpolation, since intermediate values can be far different from the intent (e.g., intermediate V/Oct values would introduce new notes.)
@@ -639,7 +647,7 @@ While any Ensemble can use either a Memory or a MemoryCV module on the left side
 For more detail, see the [Click Avoidance](#click-avoidance) section. Ensembles with a Memory do the Click Avoidance steps, because the data in the Memory is presumed to be audio. Ensembles with a MemoryCV do not do Click Avoidance techniques, because the data is presumed to NOT be audio, and introducing intermediate smoothed values are unlikely to be the intent.
 
 # CSV Files
-Both Memory and MemoryCV can save and load Comma Separated Value (CSV) files as well as WAV files. CSV files are very simple text files with two numeric values separated by a comma. Many programs can produce CSV files, including most spreadsheet software, programming languages, and even simple text editors like Windows Notepad.
+Both Memory and MemoryCV can save and load Comma Separated Value (CSV) files as well as WAV files. CSV files are very simple text files with two or more numeric values separated by commas. Many programs can produce CSV files, including most spreadsheet software, programming languages, and even simple text editors like Windows Notepad.
 
 ## CSV Format
 Lines in a CSV file can look like any of these lines:
@@ -656,14 +664,26 @@ The first value is the left signal, the second is the right signal. Any line tha
 
 will be ignored. 
 
-CSV files must end with .CSV to be recognized as such.
+CSV files must end with ".csv" to be recognized as such.
+
+## Polyphonic CSV
+Both Left and Right can have as many as 16 channels.
+
+If there is more than one channel per L or R, the resulting CSV should have a header line to inform the reader of that. E.g., 
+
+```
+"L1,L2,R1,R2" -> two left and two right channels
+"L1,L2,L3,L4,R1" -> four left channels and one right channel
+```
+
+Files written by MemoryCV will include such header lines. If there is only one Left and Right channel, the header is unnecessary.
 
 ## Uses
-Typically one would not save/edit/load CSV files in Memory, as audio data is very voluminous and there are easier ways to make small edits to audio files (e.g., Audacity). And of course, there are infinitely many ways to create control voltage signals within VCV Rack, so I won't suggest this is the *best* way to manipulate control voltage. But for **precisely** describing Control Voltage values with **millisecond accuracy**, a CSV file loaded into MemoryCV is quite useful (albeit verbose to create manually). If you've longed to control your music with the help of a spreadsheet, here's your chance!
+Typically one would not save/edit/load CSV files in the audio-focused Memory module, as audio data is very voluminous and there are easier ways to make small edits to audio files (e.g., Audacity). And of course, there are infinitely many ways to create control voltage signals within VCV Rack, so I won't suggest this is the *best* way to manipulate control voltage. But for **precisely** describing Control Voltage values with **millisecond accuracy**, a CSV file loaded into **MemoryCV** is quite useful (albeit verbose to create manually). If you've longed to control your music with the help of a spreadsheet, here is your chance!
 
 More realistically, one can also record control voltage into a MemoryCV, save it as a CSV file, then fine tune the values and timing within the CSV file, and load the file and use it within MemoryCV.
 
-## CSV file and Sample Rate.
+## CSV file and Sample Rate
 Unlike WAV files, CSV files have no inherent notion of sample rate, meaning that loading a CSV file into a MemoryCV is treated at the sample rate of MemoryCV (1000 lines per second). In the case of a Memory, it would be loaded at the sample rate that VCV Rate is running at (e.g., 48000 lines per second).
 
 For a MemoryCV, if you wanted, say, a quarter of a second of (1.123, 10), then in the file that would be 250 lines of:
