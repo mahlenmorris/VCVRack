@@ -25,7 +25,7 @@ Omri Cohen has made [a 34 minute tour-de-force video](https://www.youtube.com/wa
 
 ## My Videos
 
-My own 15 minute video demonstrating some uses cases [is here](https://youtu.be/EKoMFsSqUo4). (Note that this was recorded before Fixation and Brainwash existed.) It demonstrates these simple patches:
+My own 15 minute video demonstrating some use cases [is here](https://youtu.be/EKoMFsSqUo4). (Note that this was recorded before Fixation and Brainwash existed.) It demonstrates these simple patches:
 * [Introduction](examples/Memory%20-%20ensemble%20basics.vcv)
 * [First Guitar Example](examples/Memory%20-%20guitar%20samples.vcv)
 * [Square Wave and Delay](examples/Memory%20-%20Delay%20Pass%20over%20Square%20Wave.vcv)
@@ -69,8 +69,6 @@ The basis of any Memory ensemble dealing with audio signals is exactly one Memor
 
 A Memory by itself cannot play or record audio. It is solely where the stereo audio data is stored and can be retrieved.
 
-Most modules treat the Memory audio data as a circular loop; typically, moving past the arrives at the beginning of the audio.
-
 ### Video Demos
 * [Loading Files into Memory](https://www.youtube.com/watch?v=MvuQLtUkY4w)
 * [Loading and Saving in Memory](https://www.youtube.com/watch?v=fw6dk4pGn1s)
@@ -87,7 +85,7 @@ Memory buffers can be quite a bit larger than 10 seconds, I decided to just map 
 
 ### Notes on Sample Rate
 * The Memory is storing its data at whatever the VCV sample rate was when the module was first created or whatever the VCV sample rate was when the Memory module was last RESET. Changing the VCV Sample Rate will not update the sample rate of the Memory, which will result in playback of audio to be distorted (sped up or slowed down) by the difference in Memory's rate and the current VCV rate.
-* Memory modules can consume *a lot* of your computer's RAM when running. The higher the LENGTH, the more data Memory will be storing. The larger the VCV Sample Rate, the more data Memory will be storing. A single Memory set to 1000 seconds (i.e., 16m 40s) at a Sample Rate of 48 kHz is using 366 Mb of RAM.
+* Memory modules can consume *a lot* of your computer's RAM when running. The higher the LENGTH, the more data Memory will be storing. The larger the VCV Sample Rate, the more data Memory will be storing. A single Memory set to 1000 seconds (i.e., 16m 40s) at a Sample Rate of 48 kHz is using 366 MB of RAM.
 
 ### Controls
 
@@ -101,7 +99,7 @@ The length of the Memory audio buffer, in seconds, ranging from 1 - 1000. Change
 #### LENGTH Output
 The output sends out a steady signal, which is simply the number of seconds in the current Memory.
 
-The display above the port is the length of the buffer in seconds and hundreths of a second (e.g., 15.00), unless the Memory is longer than 60 seconds, in which case it displays it in minutes and seconds (e.g., 3:14).
+The display above the port is the length of the buffer in seconds and hundredths of a second (e.g., 15.00), unless the Memory is longer than 60 seconds, in which case it displays it in minutes and seconds (e.g., 3:14).
 #### RESET Button
 Gets rid of the previous audio buffer, creates a new one of LENGTH seconds, then sets it to 0.0V.
 #### LOAD Tipsy Input
@@ -140,7 +138,7 @@ save the Memory's contents to the file ``/my sounds/drums/snare.wav``. Note that
 will not create new sub-folders. Also note, **Memory will happily overwrite an already existing file, and cannot ask you to confirm if that's what you want.**
 #### SAVE Completion Output
 Saving a file takes an amount of time that is hard to predict, since the file can be on an SSD, a spinning hard drive, or a network or cloud drive. And larger
-files take longer to save than shorter ones. To help synchronize events that need to happen *after* the file has loaded, this output is provided.
+files take longer to save than shorter ones. To help synchronize events that need to happen *after* the file has been saved, this output is provided.
 
 Any time that a file save is completed, no matter how it was started (via the menu or the Tipsy input) and no matter if it succeeds or fails (like if the named
 folder doesn't exist or can't be written to), when it has completed, a trigger will come out of this output.
@@ -156,14 +154,14 @@ Immediately loads into Memory the last file this module loaded. What file that i
 will be shown by the **Current:** items in the Directory and File parts of the menu.
 #### Most Recently Used Directories
 This shows a submenu of the twenty directories most recently used by any Memory module.
-#### Pick via Directory Selector...
+#### (Loading) Pick via Directory Selector...
 Using the OS file browser, select a directory to load audio files from. Once this is done, the "Pick file from Loading Directory" submenu will be populated with all of the WAV and [CSV](#csv-files) files it can load. Any inputs to the
 LOAD Tipsy input will be relative to this directory.  
 #### Pick file from Loading directory
 Once the Load Folder has been selected, any files Memory thinks it can read (currently only .WAV and .CSV files) will be listed in this submenu, and selecting one will immediately load it into the Memory.
 #### Pick file via dialog...
-Using the OS file browser, select a WAV and [CSV](#csv-files) file to load into Memory immediately.  
-#### Pick via Directory Selector...
+Using the OS file browser, select a WAV or [CSV](#csv-files) file to load into Memory immediately.  
+#### (Saving) Pick via Directory Selector...
 Select a folder to Save WAV or [CSV](#csv-files) files to. Once this is done, any inputs to the SAVE Tipsy input will be relative to this folder.  
 #### Save to WAV File...
 A standard dialog box to save files will appear. The entire current contents of the Memory buffer will be saved as a WAV file.
@@ -176,9 +174,9 @@ A standard dialog box to save files will appear. The entire current contents of 
 # MemoryCV
 The basis of a MemoryCV ensemble dealing with CV signals is exactly one MemoryCV module. Whichever MemoryCV module is closest to the left side of the other modules in the ensemble is the one used by the ensemble.
 
-A MemoryCV by itself cannot play or record control voltage signals. It is solely where the two CV data signals are stored and can be retrieved.
+A MemoryCV by itself cannot play or record control voltage signals. It is solely where the CV data signals are stored and can be retrieved.
 
-Most modules treat the MemoryCV data as a circular loop; typically, moving past the arrives at the beginning of the signals.
+Unlike Memory, MemoryCV can store polyphonic data. Both the L and R inputs and outputs of modules connected to a MemoryCV can store up to 16 channels of CV data. So, for example, the V/Oct and Gate signals from a polyphonic keyboard can be recorded to a MemoryCV, saved to either a .wav or .csv file, and then loaded back into the same or another MemoryCV.
 
 ### Video Demos
 *  [Omri Cohen](https://www.youtube.com/@OmriCohen-Music)'s short demo regarding the [MemoryCV module](https://www.youtube.com/watch?v=r3QMHA-M_ZM&t=40s).
@@ -187,13 +185,13 @@ Most modules treat the MemoryCV data as a circular loop; typically, moving past 
 There are knobs, inputs, and outputs that all correspond to positions within the MemoryCV. Since there is no standard way to send a "time" within VCV, and especially since
 MemoryCV buffers can be quite a bit larger than 10 seconds, I decided to just map 0-10 to whatever the length of the buffer is. All of them work the same way:
 * They range in values from 0.0V to just under 10.0V. Values outside that range will wrap around, hence 10.0V is the same as 0.0V.
-* 0.0V is the beginning of the Memory buffer. It appears at the bottom of the Depict display.
-* Values close to but not quite 10.0V will be at the end (the top of the Depit display).
+* 0.0V is the beginning of the MemoryCV buffer. It appears at the bottom of the Depict display.
+* Values close to but not quite 10.0V will be at the end (the top of the Depict display).
 * Some modules have the option of treating the buffer as a loop seamlessly joined at beginning and end, or as a bounded region. See the **Behavior at ends** menu option or the BOUNCE button on those modules.
 
 ### Notes on Sample Rate
 * The MemoryCV is storing its data at 1000Hz; i.e., 1000 samples per second. This value is somewhat arbitrarily chosen, but I feel should be more than detailed enough for any CV signal.
-* MemoryCV modules can consume a bit of your computer's RAM when running. The higher the LENGTH, the more data MemoryCV will be storing. A single MemoryCV set to 1000 seconds (i.e., 16m 40s) is using 8 Mb of RAM.
+* MemoryCV modules can consume a bit of your computer's RAM when running. The higher the LENGTH, the more data MemoryCV will be storing. Because both L and R can have up to 16 channels of polyphony, this does get multiplied by 32.  Thus a single MemoryCV set to 1000 seconds (i.e., 16m 40s) is using 128 MB of RAM.
 
 ### Controls
 
@@ -207,7 +205,7 @@ The length of the MemoryCV buffer, in seconds, ranging from 1 - 1000. Changes do
 #### LENGTH Output
 The output sends out a steady signal, which is simply the number of seconds in the current Memory.
 
-The display above the port is the length of the buffer in seconds and hundreths of a second (e.g., 15.00), unless the Memory is longer than 60 seconds, in which case it displays it in minutes and seconds (e.g., 3:14).
+The display above the port is the length of the buffer in seconds and hundredths of a second (e.g., 15.00), unless the MemoryCV is longer than 60 seconds, in which case it displays it in minutes and seconds (e.g., 3:14).
 #### RESET Button
 Gets rid of the previous buffer, creates a new one of LENGTH seconds, then sets it to 0.0V.
 #### LOAD Tipsy Input
@@ -239,13 +237,15 @@ LOAD Tipsy input will be relative to this directory.
 #### Pick file from Loading directory
 Once the Load Folder has been selected, any files MemoryCV thinks it can read (currently only .WAV and .CSV files) will be listed in this submenu, and selecting one will immediately load it into the Memory.
 #### Pick file via dialog...
-Using the OS file browser, select a WAV and [CSV](#csv-files) file to load into MemoryCV immediately.  
+Using the OS file browser, select a WAV or [CSV](#csv-files) file to load into MemoryCV immediately.  
 #### Pick via Directory Selector...
 Select a folder to Save WAV or [CSV](#csv-files) files to. Once this is done, any inputs to the SAVE Tipsy input will be relative to this folder.  
 #### Save to WAV File...
 A standard dialog box to save files will appear. The entire current contents of the MemoryCV buffer will be saved as a WAV file.
+
+Note that if either of the L or R inputs were polyphonic, then the saved WAV file will have that polyphony preserved; the same is true of any subsequent loads of that WAV file. It's entirely possible that not every program will be able to correctly interpret multi-channel WAV files, though Audacity can. Of course, since this is probably CV data, it's not all that interesting as an audio-to-your-ears source anyway.
 #### Save to CSV File...
-A standard dialog box to save files will appear. The entire current contents of the MemoryCV buffer will be saved as [a CSV file](#csv-files). Note that CSV files cannot be edited or played back by audio software. But CSV does make it easy to precisely edit CV signals.
+A standard dialog box to save files will appear. The entire current contents of the MemoryCV buffer will be saved as [a CSV file](#csv-files). Note that WAV files are typically smaller than the corresponding [CSV files](#csv-files), and that CSV files cannot be edited or played back by audio software. But CSV does make it easy to *precisely* edit CV signals in a text editor, spreadsheet editor, or with another program.
 
 ### Related Modules
 * T's [Spellbook](https://library.vcvrack.com/TMT/Spellbook) can also do textfile-to-signal conversion, uses a more versatile syntax than just numbers, and outputs 16 channels. 
@@ -254,37 +254,30 @@ A standard dialog box to save files will appear. The entire current contents of 
 * Putting noise into the LOAD or SAVE Tipsy inputs can crash VCV Rack.
 
 # Brainwash
-Brainwash records audio (or CV, if attached to a MemoryCV) for a bounded length of time. When that length of time is complete, what was recorded becomes the new contents of the attached Memory/MemoryCV. A Brainwash can record no more than sixty seconds of audio; if RECORD is engaged for longer than that, then the Memory will become the last 60 seconds the Brainwash heard.
+Brainwash records audio (or CV, if attached to a MemoryCV) for a bounded length of time. When that length of time is complete, what was recorded becomes the new contents of the attached Memory/MemoryCV. A Brainwash can record no more than sixty seconds of audio; if RECORD is engaged for longer than that, then the Memory/MemoryCV will become the last 60 seconds the Brainwash heard.
 
-More than one Brainwash can be used in the same ensemble, but ending recording in two or more Brainwash's at roughly the same time has *unpredictable* results.
+More than one Brainwash can be used in the same ensemble, but ending recording of two or more Brainwashes at roughly the same time has *unpredictable* results.
+
 ### Uses
 * To record audio (from the L and R inputs) onto the Memory, replacing the entire contents of the Memory (and changing the length of the Memory).
+* To record a polyphonic MIDI performance to a MemoryCV, put the V/Oct on the R input, the Gates on the L. 
+* To record the path you are drawing with a Venn or Twixt module, allowing you to play it back at different speeds and save it to disk.
+* Wiggle a knob or slider, then play it back as often as you like, however you like. 
 
-There are two ways to record:
+### Controls common to all three ways to record
 
-## 1. Record for COUNT CLOCK triggers.
-The sequence is as follows:
-* Arm the recording process using either a trigger to the ARM Input or pushing the ARM Button.
-* When the next trigger arrives at CLOCK Input, recording starts.
-* The recording stops when COUNT clock triggers have occurred. If COUNT is not an integer (e.g., 0.5), then recording will stop after 0.5 of the most recent CLOCK interval has completed. This can create some interesting polyrhythmic options.
-* Whatever was recorded becomes the new contents of the Memory/MemoryCV.
+#### L & R Input
+The Left and Right inputs that are saved and sent to the Memory/MemoryCV. For MemoryCV, these can be polyphonic.
 
-### Controls
-#### COUNT Knob
-Number of CLOCK intervals to record for.
+#### CANCEL Button
+At the top of the module is a large red **CANCEL** button. It lights up whenever any of the three recording modes is actively recording. Pressing **CANCEL** while recording immediately stops the recording and discards the take without replacing the contents of the attached Memory/MemoryCV.
 
-#### CLOCK Input
-* When ARMed, the first triggers to this Input will start the recording process.
-* While recording, further triggers to this Input will advance the number of elapsed CLOCK inputs until it exceeds the value of COUNT. 
+There are three ways to record:
 
-#### ARM Input
-A trigger to this Input will arm the recording, which will commence with the next CLOCK. If the ARM and CLOCK Input are sent at the same moment, then
-recording will start immediately.
+## 1. Record during Gate or while button is lit
 
-#### ARM Button
-Like the ARM Input, pressing this will arm the recording process, awaiting the next CLOCK trigger. If already armed, you can press this again to disarm the recorder.
+The simplest way. Press RECORD, play, press RECORD again.
 
-## 2. Record during Gate or while button is lit.
 ### Controls
 #### RECORD Input
 Accepts a gate signal.
@@ -295,8 +288,59 @@ A latched button to manually control recording.
 * Clicked the first time, the button will light up and any signal received from L and R will be stored inside Brainwash.
 * Clicked again, and the button will go dark. Whatever was recorded becomes the entire contents of Memory, and changes the length of Memory to be whatever the recorded length was.
 
-### L & R Input
-The Left and Right inputs that are saved and sent to the Memory/MemoryCV.
+## 2. Record for COUNT CLOCK triggers.
+The sequence is as follows:
+* Arm the recording process using either a trigger to the ARM Input or pushing the ARM Button.
+* When the next trigger arrives at CLOCK Input, recording starts.
+* The recording stops when COUNT clock triggers have occurred. If COUNT is not an integer (e.g., 0.5), then recording will stop after 0.5 of the most recent CLOCK interval has completed. This can create some interesting polyrhythmic options.
+* Whatever was recorded becomes the new contents of the Memory/MemoryCV.
+* Clicking the ARM Button before the recording has finished cancels the recording.
+
+### Controls
+#### COUNT Knob
+Number of CLOCK intervals to record for.
+
+#### CLOCK Input
+* When ARMed, the first trigger to this Input will start the recording process.
+* While recording, further triggers to this Input will advance the number of elapsed CLOCK inputs until it exceeds the value of COUNT. 
+
+#### ARM Input
+A trigger to this Input will arm the recording, which will commence with the next CLOCK. If the ARM and CLOCK Input are sent at the same moment, then
+recording will start immediately.
+
+#### ARM Button
+Like the ARM Input, pressing this will arm the recording process, awaiting the next CLOCK trigger. If already armed or recording, you can press this again to cancel.
+
+## 3. Signal Activated Recording (SAR).
+The sequence is as follows:
+* Activate SAR using either a trigger to the SAR Input or pushing the SAR Button.
+* Brainwash waits until the signal on the L or R input exceeds the THRESH voltage (or, for MemoryCV when the menu option is enabled, changes by more than THRESH).
+* A 10ms pre-roll buffer is maintained while waiting so fast attack transients are preserved.
+* Once recording begins, it continues until the signal has remained silent (or unchanging) for STOP AFTER seconds.
+* When STOP AFTER seconds of silence have elapsed, that trailing silence is removed and the recorded signal becomes the new contents of the Memory/MemoryCV.
+* Clicking the SAR Button (or the CANCEL button) before the recording has finished cancels the take without replacing the Memory/MemoryCV contents.
+
+### Controls
+#### THRESH Knob
+The voltage threshold (0.0V to 1.0V) used to detect when the input signal starts and when it is considered silent (or unchanging).
+
+#### STOP AFTER Knob
+The duration of silence (0.05s to 10.0s) required to end the recording. This ending silence is trimmed from the final recording.
+
+#### SAR Input
+A trigger to this Input activates Signal Activated Recording.
+
+#### SAR Button
+Pressing this activates Signal Activated Recording. Pressing it again while waiting for a signal or while recording cancels the recording without saving.
+
+### Menu Options
+#### MemoryCV SAR stops when
+When Brainwash is connected to a MemoryCV, this submenu chooses how SAR detects signal activity and silence (using THRESH as the tolerance):
+* **All values zero for STOP AFTER seconds** - Starts when any L or R channel exceeds THRESH from 0V, and stops when all L and R channels stay within THRESH of 0V for STOP AFTER seconds.
+* **L values zero for STOP AFTER seconds** - Starts when any L channel exceeds THRESH from 0V, and stops when all L channels stay within THRESH of 0V for STOP AFTER seconds (R is recorded, but ignored for start/stop detection).
+* **R values zero for STOP AFTER seconds** - Starts when any R channel exceeds THRESH from 0V, and stops when all R channels stay within THRESH of 0V for STOP AFTER seconds (L is recorded, but ignored for start/stop detection). This is useful when recording V/Oct + GATE; if GATE is the R channel, then SAR only ends when notes are no longer being played.
+* **All values unchanged for STOP AFTER seconds** (default) - Starts when any L or R channel moves by more than THRESH from its resting voltage, and stops when all L and R channels remain within THRESH of their last changed value for STOP AFTER seconds.
+
 
 ### Bypass Behavior
 If Bypass is enabled, Brainwash will stop recording internally.
@@ -305,17 +349,22 @@ If Bypass is enabled, Brainwash will stop recording internally.
 A module for displaying both a representation of the audio data in Memory (or CV data in MemoryCV) and showing the positions of the Embellish, Fixation, and Ruminate heads.
 
 You can have multiple Depict modules in the same ensemble; they will show identical information.
+
+A Depict can be stretched wider by the handle on the right side. This is most useful when Depict is attached to a MemoryCV holding polyphonic signals.
+
+![Depict at three different widths](images/DepictThreeWidths.png)
+
 ### Example
 
 ![Depict Example](images/DepictExample.png)
 Depict's display has a few parts to it, shown here:
 * The grey center spine shows the peak amplitudes for both the left and right channels of audio data
-within the Memory, with the left channel extending from the white centerline to the left, and the white channel extending from the white centerline to the right.
+within the Memory, with the left channel extending from the white centerline to the left, and the right channel extending from the white centerline to the right.
 * The number at the top left displays the current scaling level; in this case, indicating that a line reaching all the way to the edge would be at 5V. This display auto scales up and down to ensure that the highest value in the data is visible (up to 50V).
 * The waveform is drawn from beginning (the 0.0V position voltage at the bottom) to end (the 10.0V position voltage at the top). These position voltages are meaningful to the SET, INITIAL, and CURRENT values in Embellish and Ruminate, and the POSITION in Fixation.
 * **Ruminate** playback heads start from the left-hand edge and are drawn to the right, in the color of the light on its corresponding module. The left-to-right position of the line suggests the position within the ensemble where Ruminate is located. Note how the end point of the blue Ruminate line is in the middle, much as the blue Ruminate is in the middle of the ensemble.
 * **Fixation** playback heads are short lines not connected to either edge, in the color of the light on its corresponding module. The left-to-right position of the line suggests the position within the ensemble where Fixation is located. Note how the position of the yellow Fixation line is to the right, much as the yellow Fixation is the right-most module in the ensemble.
-* * Though not shown in this example, when Fixation is using the LENGTH parameters, Depict will highlight the next section to be played by Fixation given it's current inputs.
+* * Though not shown in this example, when Fixation is using the LENGTH parameters, Depict will highlight the next section to be played by Fixation given its current inputs.
 * **Embellish** recording heads start from the right-hand edge and are drawn to the left, in the color of the light on its corresponding module. Again, the left-to-right position of the line suggests the position within the ensemble where Embellish is located. The end point of the red Embellish line is to the left of the other endpoints, as it is the left-most module.
 
 When attached to a MemoryCV, Depict shows CV curves instead of amplitudes, and the L and R channels can have different scaling, to better show the details.
@@ -331,7 +380,7 @@ More than one Embellish can be used in the same ensemble.
 * To facilitate sound-on-sound techniques and other novel techniques of manipulation, there are OUT (Left and Right) outputs, which can be routed to any processing you desire and then routed back to the IN inputs.
 * * For additively adding layers of audio onto a Memory in tape-looping style, route the OUTs to a mixer, add the new audio to the mixer, and send the results to the INs. To avoid uncontrolled signal gain over time, you may wish to slightly lower the levels on the audio from the OUTs or add compression/limiting before sending to the INs.
 * * * You can even use panning within the mixer to, say, put the new audio in one position and the previous audio in another.
-* * Alternatively (or additionally!), you can use an Embellish to add effects to the audio already present or being actively added by another Embellish. Send the INs to a chorus or distortion or ??? module, and then send the result to the OUTs.
+* * Alternatively (or additionally!), you can use an Embellish to add effects to the audio already present or being actively added by another Embellish. Send the OUTs to a chorus or distortion or ??? module, and then send the result to the INs.
 * An Embellish that is running but has no signal entering the INs will erase the Memory it is running over.
 * You can use the Position SET or ADJUST to move the recording head to elsewhere on the Memory. This allows for techniques of "painting" the Memory over time, building up an audio loop.
 ### Controls
@@ -346,7 +395,7 @@ ADJUST is a self-centering slider that allows you to manually move the recording
 #### Position SET Input
 SET is an input that resets the position of the head. It takes values from 0.0V to just under 10.0V. When the input value changes, recording (if happening) will stop, the head will move to the new position, and then recording will continue.
 #### Position INITIAL Knob
-A value from 0.0v to 10.0 that sets the position of the head ONLY the first time it is turned on.
+A value from 0.0V to 10.0V that sets the position of the head ONLY the first time it is turned on.
 
 If there are multiple Embellishes in an ensemble, it is useful to set this value to something different for each Embellish, so that when the patch is restarted, both heads aren't writing to the same exact position, with results that are unlikely to be intended. Similarly, if a Ruminate is running right alongside an Embellish at the same speed (i.e., "1"), the Ruminate can be ducked to zero volume (see [Click Avoidance](#click-avoidance) below for why); setting their Initial positions differently avoids that problem.
 #### Position CURRENT Output
@@ -358,11 +407,13 @@ Below this is a display showing this position in either:
 * seconds.hundredths - if the Memory size is less than 60 seconds OR
 * minutes:seconds - if the Memory size is at least 60 seconds
 #### RECORD Gate Input and Button
-Embellish will record audio if either the button has been pressed into the Recording position or a while a gate is being received by the RECORD input.
+Embellish will record audio if either the button has been pressed into the Recording position or while a gate is being received by the RECORD input.
 #### OUT (Left and Right)
 To facilitate sound-on-sound techniques and other techniques of manipulation, there are OUT (Left and Right) outputs, which can be routed to any processing you desire and then routed back to the IN inputs.
+When attached to a MemoryCV, these can be polyphonic.
 #### IN (Left and Right)
 While running, the Embellish module writes whatever signal is arriving in the IN (Left and Right) inputs to the Memory. If no signal is present or the cables are disconnected, it will zero out where it is writing to.
+When attached to a MemoryCV, these can be polyphonic.
 
 ### Menu Options
 
@@ -376,7 +427,7 @@ Defaults to true. If true, then the second channel is the position in seconds fr
 If Bypass is enabled, Embellish will stop writing. However, turning Embellish on and off using Bypass while recording will also bypass the module's Click Avoidance behavior, so it's not generally advised; it will almost surely add clicks to the recording.
 
 # Ruminate
-Ruminate, like Fixation, is used to playback audio from a Memory. Ruminate represents a playback head that can be moved freely over the length of the audio buffer.
+Ruminate, like Fixation, is used to play back audio from a Memory. Ruminate represents a playback head that can be moved freely over the length of the audio buffer.
 
 More than one Ruminate can be used in the same ensemble. On a Depict, each Ruminate will appear as a
 line connected to the left edge of the Depict screen.
@@ -397,7 +448,7 @@ ADJUST is a self-centering slider that allows you to manually move the playback 
 #### Position SET Input
 SET is an input that resets the position of the head. It takes values from 0.0V to just under 10.0V. When the input value changes, playback (if happening) will stop, the head will move to the new position, and then playback will continue.
 #### Position INITIAL Knob
-A value from 0.0v to 10.0 that sets the position of the head ONLY the first time it is turned on.
+A value from 0.0V to 10.0V that sets the position of the head ONLY the first time it is turned on.
 
 If there are multiple Ruminates in an ensemble and they are moving at the same speed, it is useful to set this value to something different for each Ruminate, so that when the patch is restarted, both heads aren't playing from the same exact position. Similarly, if a Ruminate is running right alongside an Embellish at the same speed (i.e., "1"), the Ruminate can be ducked to zero volume (see [Click Avoidance](#click-avoidance) below for why); setting their Initial positions differently avoids that problem.
 #### Position CURRENT Output
@@ -409,7 +460,7 @@ Below this is a display showing this position in either:
 * seconds.hundredths - if the Memory size is less than 60 seconds OR
 * minutes:seconds - if the Memory size is at least 60 seconds
 #### PLAY Input and Button
-Ruminate will playback audio if either the button has been pressed into the Playing position or a while a positive gate is being received by the PLAY input.
+Ruminate will play back audio if either the button has been pressed into the Playing position or while a positive gate is being received by the PLAY input.
 #### SPEED Input and Knob
 The speed that the playback head is traveling is the *sum* of the SPEED Input and Knob value. If you want the SPEED Input to completely control the speed, set the Knob value to zero.
 
@@ -420,11 +471,11 @@ As you might expect, playback speed will affect the pitch and tempo of the sound
 * "2" is double speed, pitched an octave up.
 
 If the "Use Speed as V/Oct" menu option is checked, then the sum of the SPEED input and knob are treated like a V/Oct signal, as seen in
-many other modules. More precisely, when SPEED input + knob == 1, then Ruminate will playback at the speed it was recorded at.
+many other modules. More precisely, when SPEED input + knob == 1, then Ruminate will play back at the speed it was recorded at.
 
 The knob goes from -10V to 10V.
 #### OUT (Left and Right)
-If Ruminate is playing, the audio output is emitted here.
+If Ruminate is playing, the audio or CV output is emitted here. When attached to a MemoryCV, these can be polyphonic.
 
 ### Menu Options
 #### Fade on Move
@@ -432,7 +483,7 @@ Affects the behavior when the slider or SET moves the position of the head.
 If checked (the default), the L&R outputs will be silent until the position stops changing. If not checked, then the playback will continue as it's being moved.
 See [example video](https://www.youtube.com/watch?v=dOsupn0-Mxw).
 #### Zero the outputs when not playing
-Defaults to true. If true, then when RECORD stops, the L and R OUT ports will drop to 0.0V; if false, then the outputs will remain at the values they stopped at.
+Defaults to true. If true, then when playback stops, the L and R OUT ports will drop to 0.0V; if false, then the outputs will remain at the values they stopped at.
 #### Use Speed as V/Oct
 Affects how the SPEED is interpreted. When unchecked (the default),
 the sum of the SPEED input and control is how many samples the playhead moves forward per sample emitted, so 1 is normal speed, .5 is half-speed. When checked, this sum will be interpreted the way that V/Oct is interpreted in most modules. See [example video](https://www.youtube.com/watch?v=kGKmS2WjqIs).
@@ -454,7 +505,7 @@ the audio content is a fairly consistent single tone.
 If Bypass is enabled, Ruminate will stop playing. However, turning Ruminate on and off by using Bypass while playing will also bypass the module's [Click Avoidance](#click-avoidance) behavior, so it's not generally advised; it will almost surely have clicks in the audio it sends out.
 
 # Fixation
-Fixation, like Ruminate, is used to playback audio from a Memory. Fixation has abilities that let it excell at playing short bits of a Memory repeatedly. It's ideal for looping for set lengths of time or for restarting based on a clock signal.
+Fixation, like Ruminate, is used to play back audio from a Memory. Fixation has abilities that let it excel at playing short bits of a Memory repeatedly. It's ideal for looping for set lengths of time or for restarting based on a clock signal.
 
 More than one Fixation can be used in the same ensemble. On a Depict, each Fixation will appear as a
 short line, not connected to either edge.
@@ -470,11 +521,11 @@ NOTE: These videos were made while Fixation was being developed, and so the modu
 
 ### Controls
 
-The STYLE control is key to understanding how Fixation will behave. Note that some controls will have no effect if particular STYLE's are selected.
+The STYLE control is key to understanding how Fixation will behave. Note that some controls will have no effect if particular STYLEs are selected.
 
 #### CLOCK Input
 
-Two of the STYLE's initiate and restart playback by triggers received by this input.
+Three of the STYLEs initiate and restart playback by triggers received at this input.
 
 #### POSITION Knob, Attenuverter, and Input
 
@@ -517,7 +568,7 @@ playback stops, otherwise we move to POSITION and play again for LENGTH (which i
 * * playback quickly fades out and stops (if already in progress)
 * * the playhead moves to POSITION
 * * a trigger is output at TRIG
-* * While CLOCK goes high, Fixation will play.
+* * While CLOCK is high, Fixation will play.
 * * When CLOCK goes low, Fixation stops playing.
 
 #### Position CURRENT Output
@@ -528,12 +579,12 @@ This is a two-channel output indicating the current position of the play head:
 #### TRIG Output
 This will output a short trigger whenever the play head starts playing from a POSITION. This can be useful for starting an envelope around the sound that Fixation outputs.
 
-Note that this will likely NOT be precisely the same as when a CLOCK is received (in STYLE's that use CLOCK), because Fixation will quickly fade down the audio it's currently playing before starting the next playback. See the [Click Avoidance](#click-avoidance) section for more detail.
+Note that this will likely NOT be precisely the same as when a CLOCK is received (in STYLEs that use CLOCK), because Fixation will quickly fade down the audio it's currently playing before starting the next playback. See the [Click Avoidance](#click-avoidance) section for more detail.
 
 #### PLAY Input and Button
-Fixation will playback audio if either the button has been pressed into the Playing position or a while a positive gate is being received by the PLAY input.
+Fixation will play back audio if either the button has been pressed into the Playing position or while a positive gate is being received by the PLAY input.
 
-The button will be lit only if the playhead is actively playing back audio. For example, in the "CLOCK starts COUNT repeats of size LENGTH" style, it will be unlit
+The button will be lit only if the playhead is actively playing back audio. For example, in the "CLOCK starts repeats: COUNT repeats of size LENGTH" style, it will be unlit
 after COUNT repeats have completed.
 #### SPEED Input and Knob
 The speed that the playback head is traveling is the *sum* of the SPEED Input and Knob value. If you want the SPEED Input to completely control the speed, set the Knob value to zero.
@@ -545,22 +596,18 @@ As you might expect, playback speed will affect the pitch and tempo of the sound
 * "2" is double speed, pitched an octave up.
 
 If the "Use Speed as V/Oct" menu option is checked, then the sum of the SPEED input and knob are treated like a V/Oct signal, as seen in
-many other modules. More precisely, when SPEED input + knob == 1, then Fixation will playback at the speed it was recorded at.
+many other modules. More precisely, when SPEED input + knob == 1, then Fixation will play back at the speed it was recorded at.
 
 The knob goes from -10V to 10V.
 #### OUT (Left and Right)
-If Fixation is playing, the audio output is emitted here.
+If Fixation is playing, the audio or CV output is emitted here. When attached to a MemoryCV, these can be polyphonic. 
 
 ### Menu Options
-#### Fade on Move
-Affects the behavior when the slider or SET moves the position of the head.
-If checked (the default), the L&R outputs will be silent until the position stops changing. If not checked, then the playback will continue as it's being moved.
-See [example video](https://www.youtube.com/watch?v=dOsupn0-Mxw).
-#### Zero the outputs when not playing
-Defaults to true. If true, then when RECORD stops, the L and R OUT ports will drop to 0.0V; if false, then the outputs will remain at the values they stopped at.
 #### Use Speed as V/Oct
 Affects how the SPEED is interpreted. When unchecked (the default),
 the sum of the SPEED input and control is how many samples the playhead moves forward per sample emitted, so 1 is normal speed, .5 is half-speed. When checked, this sum will be interpreted the way that V/Oct is interpreted in most modules. See [example video](https://www.youtube.com/watch?v=kGKmS2WjqIs).
+#### Zero the outputs when not playing
+Defaults to true. If true, then when playback stops, the L and R OUT ports will drop to 0.0V; if false, then the outputs will remain at the values they stopped at.
 #### Interpret LENGTH as tempo and note length
 When set, the length controls change their meaning. The attenuverter disappears, the input acts like a clock measuring the tempo of triggers to it, and the knob now selects from a variety of note lengths based on that tempo.
 #### Default direction is reverse
@@ -587,18 +634,19 @@ If Bypass is enabled, Fixation will stop playing. However, turning Fixation on a
 While any Ensemble can use either a Memory or a MemoryCV module on the left side, there are differences in how they behave:
 
 * Sample rate: Memory uses the VCV Rack sample rate at the time it is created. MemoryCV is always 1000 Hz.
-* RAM usage and file sizes. Due to the lower sample rate, MemoryCV will use far less RAM and write much smaller files.
+* RAM usage and file sizes. Due to the lower sample rate, MemoryCV will use less RAM and write much smaller files.
+* The signals saved and played back by a MemoryCV can be polyphonic, with up to 16 channels on both the L and R side. The L and R audio signals that Memory saves and plays back are mono.
 * To avoid transients and pops, Memory does smoothing of transitions between recorded sections. MemoryCV does not, as it might lead to undesirable values (like pitches between two values).
 * Another way that Memory avoids pops is by ducking the volume of a playback head when passing a recording head. MemoryCV does not do this.
-* During playback, if the playback head is between samples (which often happens if playing at speeds other than "1"), then the module has to decide whether or not to create an intermediate value between the two nearest samples (known as "interpolation"). If using a Memory, then this will occur, since audio sounds fine that way. When using a MemoryCV, it will not does not do interpolation, since intermediate values can be far different from the intent (e.g., intermediate V/Oct values would introduce new notes.)
+* During playback, if the playback head is between samples (which often happens if playing at speeds other than "1"), then the module has to decide whether or not to create an intermediate value between the two nearest samples (known as "interpolation"). If using a Memory, then this will occur, since audio sounds fine that way. When using a MemoryCV, it does not do interpolation, since intermediate values can be far different from the intent (e.g., intermediate V/Oct values would introduce new notes.)
 
-For more detail, see the [Click Avoidance](#click-avoidance) section. Ensembles with a Memory do the Click Avoidance steps, because the data in the Memory is presumed to be audio. Ensembles with a MemoryCV do not do Click Avoidance techniques, because the data is presumed to NOT be audio, and introducing intermediate smoothed values are unlikely to be the intent.
+For more detail, see the [Click Avoidance](#click-avoidance) section. Ensembles with a Memory do the Click Avoidance steps, because the data in the Memory is presumed to be audio. Ensembles with a MemoryCV do not do Click Avoidance techniques, because the data is presumed to NOT be audio, and introducing intermediate smoothed values is unlikely to be the intent.
 
 # CSV Files
-Both Memory and MemoryCV can save and load Comma Separated Value (CSV) files as well as WAV files. CSV files are very simple text files with two numeric values separated by a comma. Many programs can produce CSV files, including most spreadsheet software, programming languages, and even simple text editors like Windows Notepad.
+Both Memory and MemoryCV can save and load Comma Separated Value (CSV) files as well as WAV files. CSV files are very simple text files with two or more numeric values separated by commas. Many programs can produce CSV files, including most spreadsheet software, programming languages, and even simple text editors like Windows Notepad.
 
 ## CSV Format
-Lines in a CSV file can look like any of these lines:
+Lines in a monophonic (just L and R) CSV file can look like any of these lines:
 ```
 1, 0
 2.2218  ,-8.71234
@@ -612,15 +660,29 @@ The first value is the left signal, the second is the right signal. Any line tha
 
 will be ignored. 
 
-CSV files must end with .CSV to be recognized as such.
+Lines in a polyphonic CSV file can have up to 32 numbers separated by commas. See the section just below for how the header line on a CSV affects how the columns are interpreted.
+
+CSV files must end with ".csv" to be recognized as such.
+
+## Polyphonic CSV
+Both Left and Right can have as many as 16 channels.
+
+If there is more than one channel per L or R, the resulting CSV should have a header line to inform the reader of that. E.g., 
+
+```
+"L1,L2,R1,R2" -> two left and two right channels
+"L1,L2,L3,L4,R1" -> four left channels and one right channel
+```
+
+Files written by MemoryCV will include such header lines. If there is only one Left and Right channel, the header is unnecessary.
 
 ## Uses
-Typically one would not save/edit/load CSV files in Memory, as audio data is very voluminous and there are easier ways to make small edits to audio files (e.g., Audacity). And of course, there are infinitely many ways to create control voltage signals within VCV Rack, so I won't suggest this is the *best* way to manipulate control voltage. But for **precisely** describing Control Voltage values with **millisecond accuracy**, a CSV file loaded into MemoryCV is quite useful (albeit verbose to create manually). If you've longed to control your music with the help of a spreadsheet, here's your chance!
+Typically one would not save/edit/load CSV files in the audio-focused Memory module, as audio data is very voluminous and there are easier ways to make small edits to audio files (e.g., Audacity). And of course, there are infinitely many ways to create control voltage signals within VCV Rack, so I won't suggest this is the *best* way to manipulate control voltage. But for **precisely** describing Control Voltage values with **millisecond accuracy**, a CSV file loaded into **MemoryCV** is quite useful (albeit verbose to create manually). If you've longed to control your music with the help of a spreadsheet, here is your chance!
 
 More realistically, one can also record control voltage into a MemoryCV, save it as a CSV file, then fine tune the values and timing within the CSV file, and load the file and use it within MemoryCV.
 
-## CSV file and Sample Rate.
-Unlike WAV files, CSV files have no inherent notion of sample rate, meaning that loading a CSV file into a MemoryCV is treated at the sample rate of MemoryCV (1000 lines per second). In the case of a Memory, it would be loaded at the sample rate that VCV Rate is running at (e.g., 48000 lines per second).
+## CSV file and Sample Rate
+Unlike WAV files, CSV files have no inherent notion of sample rate, meaning that loading a CSV file into a MemoryCV is treated at the sample rate of MemoryCV (1000 lines per second). In the case of a Memory, it would be loaded at the sample rate that VCV Rack is running at (e.g., 48000 lines per second).
 
 For a MemoryCV, if you wanted, say, a quarter of a second of (1.123, 10), then in the file that would be 250 lines of:
 ```
@@ -653,7 +715,7 @@ this idea was essential to it reaching this point.
 Thanks to both [BaconPaul](https://baconpaul.org/) and
 [pachde](https://library.vcvrack.com/?query=&brand=pachde&tag=&license=) of the VCV Rack
 community for greatly extending my silly idea to send text over a VCV cable and
-seeing far more value in it then I did. And for then doing the actual work of
+seeing far more value in it than I did. And for then doing the actual work of
 implementing it.
 
 Thanks to [Omri Cohen](https://www.youtube.com/@OmriCohen-Music) for making videos explaining these modules

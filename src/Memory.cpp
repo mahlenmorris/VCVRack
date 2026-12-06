@@ -1,7 +1,5 @@
 #include <cstdlib>  // for strtol
 #include <ctime>
-#include <filesystem>
-#include <iomanip>
 #include <thread>
 
 // VCV.
@@ -56,17 +54,24 @@ struct PrepareTask {
   float* new_left_array;
   float* new_right_array;
   int result_sample_count;
+  int left_channels;
+  int right_channels;
   std::vector<std::string>* loadable_files;
   StochasticTelegraph::MRUType mru_type;
   bool update_mru;
+  AudioFileFormat file_format;
   FileOperationReporting* status;  // Owned by module.
 
   PrepareTask(const Type the_type)
       : type{the_type},
         new_left_array{nullptr},
         new_right_array{nullptr},
+        result_sample_count{0},
+        left_channels{1},
+        right_channels{1},
         loadable_files{nullptr},
         update_mru{false},
+        file_format{AudioFileFormat::Wave},
         status{nullptr} {}
 
   ~PrepareTask() {}
@@ -93,9 +98,12 @@ struct PrepareTask {
     return task;
   }
 
-  static PrepareTask* SaveFileTask(const std::string& file_path) {
+  static PrepareTask* SaveFileTask(
+      const std::string& file_path,
+      AudioFileFormat file_format = AudioFileFormat::Wave) {
     PrepareTask* task = new PrepareTask(SAVE_FILE);
     task->str1 = file_path;
+    task->file_format = file_format;
     return task;
   }
 
@@ -174,6 +182,8 @@ struct BufferChangeThread {
     float sector_size = (double)buffer->true_length / WAVEFORM_SIZE;
     float peak_amplitude_left = 0.0f, peak_amplitude_right = 0.0f;
     bool full_scan = buffer->full_scan;
+    int l_chans = buffer->cv_rate ? std::max(1, buffer->left_channels) : 1;
+    int r_chans = buffer->cv_rate ? std::max(1, buffer->right_channels) : 1;
 
     if (full_scan) {
       buffer->full_scan = false;  // I'm doing the scan now.
@@ -193,17 +203,19 @@ struct BufferChangeThread {
             right_amplitude =
                 std::max(right_amplitude, std::fabs(buffer->right_array[i]));
           }
-          buffer->waveform.points[p][0] = left_amplitude;
-          buffer->waveform.points[p][1] = right_amplitude;
+          buffer->waveform.points[p][0][0] = left_amplitude;
+          buffer->waveform.points[p][1][0] = right_amplitude;
         } else {
           FloatPair pair;
           buffer->Get(&pair, ((double)p) * buffer->length / WAVEFORM_SIZE);
           if (buffer->cv_rate) {
-            buffer->waveform.points[p][0] = pair.left;
-            buffer->waveform.points[p][1] = pair.right;
+            for (int c = 0; c < PORT_MAX_CHANNELS; ++c) {
+              buffer->waveform.points[p][0][c] = pair.left[c];
+              buffer->waveform.points[p][1][c] = pair.right[c];
+            }
           } else {
-            buffer->waveform.points[p][0] = std::fabs(pair.left);
-            buffer->waveform.points[p][1] = std::fabs(pair.right);
+            buffer->waveform.points[p][0][0] = std::fabs(pair.left[0]);
+            buffer->waveform.points[p][1][0] = std::fabs(pair.right[0]);
           }
         }
         // Not stricly speaking correct (the sector may have been written
@@ -212,10 +224,14 @@ struct BufferChangeThread {
         // which, since writes are sequential, is quite likely.
         buffer->dirty[p] = false;
       }
-      peak_amplitude_left = std::max(peak_amplitude_left,
-                                     std::fabs(buffer->waveform.points[p][0]));
-      peak_amplitude_right = std::max(peak_amplitude_right,
-                                      std::fabs(buffer->waveform.points[p][1]));
+      for (int c = 0; c < l_chans; ++c) {
+        peak_amplitude_left = std::max(
+            peak_amplitude_left, std::fabs(buffer->waveform.points[p][0][c]));
+      }
+      for (int c = 0; c < r_chans; ++c) {
+        peak_amplitude_right = std::max(
+            peak_amplitude_right, std::fabs(buffer->waveform.points[p][1][c]));
+      }
     }
     if (buffer->cv_rate) {
       AssignNormalizationFactor(peak_amplitude_left, true, buffer);
@@ -261,13 +277,18 @@ struct BufferChangeThread {
       // TODO: perhaps better to delay these deletions a bit?
       // Might help protect threads unaware that buffer is invalid
       // from accessing freed RAM.
-      delete buffer->left_array;
+      delete[] buffer->left_array;
     }
     buffer->left_array = task->new_left_array;
     if (buffer->right_array != nullptr) {
-      delete buffer->right_array;
+      delete[] buffer->right_array;
     }
     buffer->right_array = task->new_right_array;
+
+    buffer->left_channels =
+        buffer->cv_rate ? std::max(1, task->left_channels) : 1;
+    buffer->right_channels =
+        buffer->cv_rate ? std::max(1, task->right_channels) : 1;
 
     buffer->true_length = task->sample_count;
     if (buffer->cv_rate) {
@@ -345,28 +366,38 @@ struct BufferChangeThread {
                 // less RAM-intensive.
                 audio_file.setMemoryBuffer(buffer);
 
+                int l_chans =
+                    buffer->cv_rate ? std::max(1, buffer->left_channels) : 1;
+                int r_chans =
+                    buffer->cv_rate ? std::max(1, buffer->right_channels) : 1;
+                int total_chans = l_chans + r_chans;
+
                 // Do a fair bit of setup, so it can save properly.
                 // Set both the number of channels and number of samples per
                 // channel
-                audio_file.setAudioBufferSize(2, buffer->true_length);
+                audio_file.setAudioBufferSize(total_chans, buffer->true_length);
 
                 // Set the number of samples per channel
                 audio_file.setNumSamplesPerChannel(buffer->true_length);
 
-                // Set the number of channels. Memory is always stereo.
-                audio_file.setNumChannels(2);
+                // Set the number of channels.
+                audio_file.setNumChannels(total_chans);
                 audio_file.setBitDepth(32);  // This is what Audacity produces.
                 audio_file.setSampleRate(memory_sample_rate);
+                if (l_chans > 1 || r_chans > 1) {
+                  audio_file.iXMLChunk =
+                      "<BWFXML><MEMORYCV><LEFT_CHANNELS>" +
+                      std::to_string(l_chans) +
+                      "</LEFT_CHANNELS><RIGHT_CHANNELS>" +
+                      std::to_string(r_chans) +
+                      "</RIGHT_CHANNELS></MEMORYCV></BWFXML>";
+                  if (audio_file.iXMLChunk.size() % 2 != 0) {
+                    audio_file.iXMLChunk += " ";
+                  }
+                }
 
                 // SLOW: this call can take many seconds.
-                bool worked = false;
-                if (rack::string::endsWith(rack::string::lowercase(task->str1),
-                                           ".csv")) {
-                  worked = audio_file.save(task->str1, AudioFileFormat::CSV);
-                } else {
-                  // Wave file (implicit).
-                  worked = audio_file.save(task->str1);
-                }
+                bool worked = audio_file.save(task->str1, task->file_format);
 
                 busy = false;
                 if (worked) {
@@ -463,6 +494,7 @@ struct PrepareThread {
   PrepareToBufferQueue* prepare_buffer_queue = nullptr;
 
   float sample_rate = 1.0;
+  bool cv_rate = false;
 
   // Indicator to UI that File I/O is happening.
   bool busy;
@@ -477,7 +509,10 @@ struct PrepareThread {
 
   void Halt() { shutdown = true; }
 
-  void SetRate(float rate) { sample_rate = rate; }
+  void SetRate(float rate, bool is_cv = false) {
+    sample_rate = rate;
+    cv_rate = is_cv;
+  }
 
   void DoDirectoryRead(const std::string& load_folder,
                        std::vector<std::string>* loadable_files,
@@ -530,8 +565,29 @@ struct PrepareThread {
             ? audio_file.getNumSamplesPerChannel()
             : std::round(audio_file.getLengthInSeconds() * sample_rate);
     int file_samples = audio_file.getNumSamplesPerChannel();
-    float* new_left_array = new float[samples];
-    float* new_right_array = new float[samples];
+    int stride = cv_rate ? PORT_MAX_CHANNELS : 1;
+    float* new_left_array = new float[samples * stride]();
+    float* new_right_array = new float[samples * stride]();
+
+    int total_chans = audio_file.getNumChannels();
+    bool file_is_mono = (total_chans == 1);
+    int l_chans = 1;
+    int r_chans = 1;
+    if (cv_rate) {
+      int from_metadata_l_chans = audio_file.getLeftChannels();
+      int from_metadata_r_chans = audio_file.getRightChannels();
+      if (from_metadata_l_chans > 0 && from_metadata_r_chans > 0 &&
+          (from_metadata_l_chans + from_metadata_r_chans) <= total_chans) {
+        l_chans = std::min(from_metadata_l_chans, PORT_MAX_CHANNELS);
+        r_chans = std::min(from_metadata_r_chans, PORT_MAX_CHANNELS);
+      } else if (file_is_mono) {
+        l_chans = 1;
+        r_chans = 1;
+      } else {
+        l_chans = std::min(total_chans / 2, PORT_MAX_CHANNELS);
+        r_chans = std::min(total_chans - (total_chans / 2), PORT_MAX_CHANNELS);
+      }
+    }
 
     // Now fill from the audio_file. Transforms we need to apply are:
     // * Sample rate may be different from the file and VCV.
@@ -539,12 +595,12 @@ struct PrepareThread {
     // to 1.0.
     // * File might have been in mono. The norm seems to be to put a mono signal
     //   on both channels.
-    bool file_is_mono = audio_file.getNumChannels() == 1;
     // TODO: put in an optimization if sample rates are the same. Less math to
     // do.
     double sample_rate_ratio =
         has_no_sample_rate ? 1.0
                            : 1.0 * audio_file.getSampleRate() / sample_rate;
+    int r_offset = file_is_mono ? 0 : (cv_rate ? l_chans : 1);
     // This can take a while; definitely let a Halt() call interrupt it.
     for (int i = 0; !shutdown && i < samples; ++i) {
       // Use the linear interpolation that I also use in Buffer::Get().
@@ -557,23 +613,36 @@ struct PrepareThread {
         playback_end = 0;
       }
 
-      float start_fraction = position - playback_start;
-      new_left_array[i] =
-          10.0 *
-          (audio_file.samples[0][playback_start] * (1.0 - start_fraction) +
-           audio_file.samples[0][playback_end] * (start_fraction));
+      float start_fraction = cv_rate ? 0.0f : (position - playback_start);
+      int base = i * stride;
+      for (int c = 0; c < l_chans; ++c) {
+        if (c < total_chans) {
+          new_left_array[base + c] =
+              10.0 *
+              (audio_file.samples[c][playback_start] * (1.0 - start_fraction) +
+               audio_file.samples[c][playback_end] * (start_fraction));
+        }
+      }
       if (file_is_mono) {
-        new_right_array[i] = new_left_array[i];
+        new_right_array[base] = new_left_array[base];
       } else {
-        new_right_array[i] =
-            10.0 *
-            (audio_file.samples[1][playback_start] * (1.0 - start_fraction) +
-             audio_file.samples[1][playback_end] * (start_fraction));
+        for (int c = 0; c < r_chans; ++c) {
+          int src_chan = r_offset + c;
+          if (src_chan < total_chans) {
+            new_right_array[base + c] =
+                10.0 *
+                (audio_file.samples[src_chan][playback_start] *
+                     (1.0 - start_fraction) +
+                 audio_file.samples[src_chan][playback_end] * (start_fraction));
+          }
+        }
       }
     }
     task->new_left_array = new_left_array;
     task->new_right_array = new_right_array;
     task->result_sample_count = samples;
+    task->left_channels = l_chans;
+    task->right_channels = r_chans;
   }
 
   void Work() {
@@ -621,10 +690,11 @@ struct PrepareThread {
                 // Send task to BufferChangeThread.
                 BufferTask* replace_task = BufferTask::ReplaceTask(
                     task->new_left_array, task->new_right_array, task->status,
-                    task->result_sample_count, seconds, !is_csv);
+                    task->result_sample_count, seconds, !is_csv,
+                    task->left_channels, task->right_channels);
                 if (!prepare_buffer_queue->tasks.push(replace_task)) {
-                  delete task->new_left_array;
-                  delete task->new_right_array;
+                  delete[] task->new_left_array;
+                  delete[] task->new_right_array;
                   delete replace_task;  // Queue is full, shed load.
                 }
               } else {
@@ -646,21 +716,19 @@ struct PrepareThread {
             case PrepareTask::MAKE_BLANK: {
               assert(sample_rate > 1.0);
               int sample_count = std::round(task->seconds * sample_rate);
-              float* new_left_array = new float[sample_count];
-              float* new_right_array = new float[sample_count];
-
-              for (int i = 0; i < sample_count && !shutdown; ++i) {
-                new_left_array[i] = 0.0f;
-                new_right_array[i] = 0.0f;
-              }
+              int stride = cv_rate ? PORT_MAX_CHANNELS : 1;
+              float* new_left_array = new float[sample_count * stride]();
+              float* new_right_array = new float[sample_count * stride]();
 
               // Send task to BufferChangeThread.
               // No reason to smooth an already blank file, so smooth_ends is
               // false.
               BufferTask* replace_task = BufferTask::ReplaceTask(
                   new_left_array, new_right_array, nullptr, sample_count,
-                  task->seconds, false);
+                  task->seconds, false, 1, 1);
               if (!prepare_buffer_queue->tasks.push(replace_task)) {
+                delete[] new_left_array;
+                delete[] new_right_array;
                 delete replace_task;  // Queue is full, shed load.
               }
               delete task;
@@ -993,7 +1061,8 @@ struct Memory : BufferedModule {
         if (sample_rate > 1.0) {
           buffer_change_worker->SetRates(
               sample_rate, cv_rate ? CV_SAMPLE_RATE : sample_rate);
-          prepare_worker->SetRate(cv_rate ? CV_SAMPLE_RATE : sample_rate);
+          prepare_worker->SetRate(cv_rate ? CV_SAMPLE_RATE : sample_rate,
+                                  cv_rate);
           PrepareTask* task =
               PrepareTask::MakeBlank(params[SECONDS_PARAM].getValue());
           if (!module_prepare_queue.tasks.push(task)) {
@@ -1136,8 +1205,14 @@ struct Memory : BufferedModule {
             FileOperationReporting* reporter = new FileOperationReporting();
             reporters.push_back(reporter);
 
+            // Since the file name is sent to us, we use it to decide if it's
+            // CSV.
+            AudioFileFormat file_format =
+                rack::string::endsWith(rack::string::lowercase(next), ".csv")
+                    ? AudioFileFormat::CSV
+                    : AudioFileFormat::Wave;
             BufferTask* task = BufferTask::SaveFileTask(
-                reporter, system::join(save_folder_name, next));
+                reporter, system::join(save_folder_name, next), file_format);
             if (!module_buffer_queue.tasks.push(task)) {
               std::string message =
                   "ERROR: Queue is full, cannot save '" + next + "'.";
@@ -1236,8 +1311,8 @@ struct Memory : BufferedModule {
                 reporter = new FileOperationReporting();
                 reporters.push_back(reporter);
               }
-              BufferTask* save_task =
-                  BufferTask::SaveFileTask(reporter, task->str1);
+              BufferTask* save_task = BufferTask::SaveFileTask(
+                  reporter, task->str1, task->file_format);
               delete task;
               if (!module_buffer_queue.tasks.push(save_task)) {
                 std::string message = "ERROR: Queue is full, cannot save '" +
@@ -1433,7 +1508,7 @@ struct Memory : BufferedModule {
     return (path_string);
   }
 
-  std::string selectSaveFile(const std::string& file_type) {
+  std::string selectSaveFile(AudioFileFormat file_format) {
     std::string path_string = "";
     // I like things that default file names to a time stamp.
     char date_buffer[80];
@@ -1443,13 +1518,17 @@ struct Memory : BufferedModule {
     struct tm* localTime = localtime(&unixTime);
     strftime(date_buffer, sizeof(date_buffer), "Memory %Y-%m-%d %H-%M-%S.",
              localTime);
-    strcat(date_buffer, file_type.c_str());
 
     osdialog_filters* filter_pattern;
-    if (file_type.compare("wav") == 0) {
-      filter_pattern = wav_filter;
-    } else {
+    std::string expected_ext;
+    if (file_format == AudioFileFormat::CSV) {
+      strcat(date_buffer, "csv");
       filter_pattern = csv_filter;
+      expected_ext = ".csv";
+    } else {
+      strcat(date_buffer, "wav");
+      filter_pattern = wav_filter;
+      expected_ext = ".wav";
     }
 
     // Default to save folder. If not set, default to load_folder.
@@ -1463,6 +1542,14 @@ struct Memory : BufferedModule {
     if (path != NULL) {
       path_string.assign(path);
       std::free(path);  // Required by osdialog_file().
+
+      if (!rack::string::endsWith(rack::string::lowercase(path_string),
+                                  expected_ext)) {
+        if (!path_string.empty() && path_string.back() == '.') {
+          path_string.pop_back();
+        }
+        path_string += expected_ext;
+      }
     }
     return (path_string);
   }
@@ -1530,16 +1617,16 @@ struct MenuItemPickSaveFolder : MenuItem {
 
 struct MenuItemPickSaveFile : MenuItem {
   Memory* module = nullptr;
-  std::string file_type;
+  AudioFileFormat file_format;
 
-  MenuItemPickSaveFile(const std::string& type) : file_type{type} {}
+  explicit MenuItemPickSaveFile(AudioFileFormat format) : file_format{format} {}
 
   void onAction(const event::Action& e) override {
-    std::string file_path = module->selectSaveFile(file_type);
+    std::string file_path = module->selectSaveFile(file_format);
     if (file_path != "") {
       // We set this even if it's the same path as before. This gives the user a
       // gesture to update the list.
-      PrepareTask* task = PrepareTask::SaveFileTask(file_path);
+      PrepareTask* task = PrepareTask::SaveFileTask(file_path, file_format);
       if (!module->widget_module_queue.tasks.push(task)) {
         delete task;
       }
@@ -1873,13 +1960,13 @@ struct MemoryWidget : ModuleWidget {
     menu->addChild(menu_item_save_folder);
 
     MenuItemPickSaveFile* menu_item_save_file_wav =
-        new MenuItemPickSaveFile("wav");
+        new MenuItemPickSaveFile(AudioFileFormat::Wave);
     menu_item_save_file_wav->text = "Save to WAV File...";
     menu_item_save_file_wav->module = module;
     menu->addChild(menu_item_save_file_wav);
 
     MenuItemPickSaveFile* menu_item_save_file_csv =
-        new MenuItemPickSaveFile("csv");
+        new MenuItemPickSaveFile(AudioFileFormat::CSV);
     menu_item_save_file_csv->text = "Save to CSV File...";
     menu_item_save_file_csv->module = module;
     menu->addChild(menu_item_save_file_csv);
