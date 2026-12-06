@@ -1,7 +1,7 @@
 # Release Notes
 
 ### 2.0.31
-#### [Date unknown]
+#### December 5, 2026
 Additions to the Memory system of modules.
 
 * [MemoryCV](Memory.md#memorycv) now supports **polyphonic** inputs and outputs on both the **L** and **R** channels (16 channels each). The most straightforward use of this is for recording and manipulating polyphonic V/Oct and Gate performances, such as those from a keyboard. But of course, you can record, manipulate, and playback any polyphonic CV signal, with added flexibility that MemoryCV modules afford.
