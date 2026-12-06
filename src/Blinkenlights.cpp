@@ -3,147 +3,139 @@
 // is from cards posted in labs such as described here:
 // https://en.wikipedia.org/wiki/Blinkenlights
 
+#include <algorithm>
+#include <cmath>
+#include <random>
 #include <unordered_set>
+#include <vector>
 
 #include "plugin.hpp"
 
-static constexpr int MAX_LIGHTS_PER_COLUMN = 20;
-static constexpr int LIGHT_COLUMNS = 4;
+struct LightCell {
+  float brightness = 0.f;
+  NVGcolor color = SCHEME_GREEN;
+};
+
+struct LightGrid {
+  int cols = 0;
+  int rows = 0;
+  std::vector<LightCell> cells;
+
+  void resize(int new_cols, int new_rows) {
+    cols = std::max(0, new_cols);
+    rows = std::max(0, new_rows);
+    cells.assign(cols * rows, LightCell{});
+  }
+
+  // This maps the 2D grid onto the 1D array by starting at the upper left and
+  // working across the columns left to right and then top to bottom
+  LightCell& at(int col, int row) { return cells[row * cols + col]; }
+
+  const LightCell& at(int col, int row) const {
+    return cells[row * cols + col];
+  }
+
+  // Turns all the lights off.
+  void clear() {
+    for (LightCell& cell : cells) {
+      cell.brightness = 0.f;
+    }
+  }
+};
 
 struct LightPattern {
-  virtual void process(bool new_frame, std::vector<Light>* lights,
-                       int index_start) = 0;
+  virtual ~LightPattern() = default;
+  virtual void configure(int cols, int rows) = 0;
+  virtual void step(bool new_frame, LightGrid& grid) = 0;
 };
-
-// As currently written, I don't much like this one.
-/*
-struct RandomPattern : LightPattern {
-  static constexpr int MAX_CYCLES = 5;
-  std::vector<int> lights_in_cycle[MAX_CYCLES];
-  int previous_cycle = MAX_CYCLES - 1;
-  int current_cycle = 0;
-
-  RandomPattern() {
-    // Pick which lights are lit in each of the five cycles.
-    std::vector<int> light_index;
-    for (int i = 0; i < MAX_LIGHTS_PER_COLUMN * LIGHT_COLUMNS; ++i) {
-      light_index.push_back(i);
-    }
-
-    // Prepare a source of randomness that shuffle will like.
-    // Seed with high-entropy source.
-    std::random_device rd;
-
-    // Initialize Mersenne Twister generator with seed.
-    std::mt19937 random_source;
-    random_source.seed(rd());
-    std::shuffle(light_index.begin(), light_index.end(), random_source);
-
-    // Now divide them among the cycles.
-    int cycle = 0;
-    for (int i = 0; i < MAX_LIGHTS_PER_COLUMN * LIGHT_COLUMNS; ++i) {
-      lights_in_cycle[cycle].push_back(light_index.back());
-      light_index.pop_back();
-      cycle = (cycle + 1) % MAX_CYCLES;
-    }
-  }
-
-  void process(bool new_frame, std::vector<Light>* lights,
-               int index_start) override {
-    if (new_frame) {
-      previous_cycle = current_cycle;
-      current_cycle = (current_cycle + 1) % MAX_CYCLES;
-
-      // Turn on all the new lights.
-      for (int index : lights_in_cycle[current_cycle]) {
-        lights->at(index_start + index).setBrightness(1.f);
-      }
-      // Turn off all the on lights.
-      // Have to do it over multiple process() calls to get to 0.0.
-      for (int index : lights_in_cycle[previous_cycle]) {
-        lights->at(index_start + index).setBrightness(0.f);
-      }
-    }
-  }
-};
-*/
 
 struct RandomBlockPattern : LightPattern {
-  static constexpr int MAX_CYCLES = 5;
-  std::vector<int> lights_in_cycle[MAX_CYCLES];
-  int previous_cycle = MAX_CYCLES - 1;
+  static constexpr int MAX_CYCLES = 4;
+  std::vector<int> blocks;
+  int previous_cycle = -1;
   int current_cycle = 0;
+  bool initialized = false;
 
-  RandomBlockPattern() {
-    // MAX_CYCLES blocks of lights.
-    // Divide them among the cycles.
-    std::vector<int> blocks;
-    for (int i = 0; i < MAX_CYCLES; ++i) {
-      blocks.push_back(i);
-    }
-
-    // Prepare a source of randomness that shuffle will like.
-    // Seed with high-entropy source.
-    std::random_device rd;
-
-    // Initialize Mersenne Twister generator with seed.
-    std::mt19937 random_source;
-    random_source.seed(rd());
-    std::shuffle(blocks.begin(), blocks.end(), random_source);
-
-    for (int cycle = 0; cycle < MAX_CYCLES; ++cycle) {
-      int block = blocks[cycle];
-      for (int column = 0; column < LIGHT_COLUMNS; ++column) {
-        for (int row = block * 4; row < (block + 1) * 4; ++row) {
-          lights_in_cycle[cycle].push_back(column * MAX_LIGHTS_PER_COLUMN +
-                                           row);
-        }
+  void setBlock(LightGrid& grid, int block, float brightness) const {
+    int count = (int)blocks.size();
+    int row_start = (block * grid.rows) / count;
+    int row_end = ((block + 1) * grid.rows) / count;
+    for (int col = 0; col < grid.cols; ++col) {
+      for (int row = row_start; row < row_end; ++row) {
+        grid.at(col, row).brightness = brightness;
       }
     }
   }
 
-  void process(bool new_frame, std::vector<Light>* lights,
-               int index_start) override {
+  void configure(int cols, int rows) override {
+    blocks.clear();
+    previous_cycle = -1;
+    current_cycle = 0;
+    initialized = false;
+
+    if (cols <= 0 || rows <= 0) {
+      return;
+    }
+
+    // Initialize blocks to 0..cycle_count-1.
+    int cycle_count = std::min(MAX_CYCLES, rows);
+    blocks.resize(cycle_count);
+    for (int i = 0; i < cycle_count; ++i) {
+      blocks[i] = i;
+    }
+
+    // Shuffle the blocks.
+    std::random_device rd;
+    std::mt19937 random_source(rd());
+    std::shuffle(blocks.begin(), blocks.end(), random_source);
+  }
+
+  void step(bool new_frame, LightGrid& grid) override {
+    if (blocks.empty()) {
+      return;
+    }
+
+    if (!initialized) {
+      grid.clear();
+      setBlock(grid, blocks[current_cycle], 1.f);
+      initialized = true;
+      return;
+    }
+
     if (new_frame) {
       previous_cycle = current_cycle;
-      current_cycle = (current_cycle + 1) % MAX_CYCLES;
+      current_cycle = (current_cycle + 1) % (int)blocks.size();
 
-      // Turn on all the new lights.
-      for (int index : lights_in_cycle[current_cycle]) {
-        lights->at(index_start + index).setBrightness(1.f);
-      }
-      // Turn off all the on lights.
-      // Have to do it over multiple process() calls to get to 0.0.
-      for (int index : lights_in_cycle[previous_cycle]) {
-        // TODO: consider turning off lights more slowly with
-        // setBrightnessSmooth().
-        lights->at(index_start + index).setBrightness(0.f);
-      }
+      // Turn off all the previously lit cells.
+      setBlock(grid, blocks[previous_cycle], 0.f);
+      // Turn on all the new cells.
+      setBlock(grid, blocks[current_cycle], 1.f);
     }
   }
 };
 
 struct Blinkenlights : Module {
+  static constexpr int DEFAULT_WIDTH = 6;  // HP
+  static constexpr int DEFAULT_COLS = 1;
+  static constexpr int DEFAULT_ROWS = 4;
+
   enum ParamId { PARAMS_LEN };
   enum InputId { INPUTS_LEN };
   enum OutputId { OUTPUTS_LEN };
-  enum LightId {
-    ENUMS(COLUMN0_LIGHT, MAX_LIGHTS_PER_COLUMN* LIGHT_COLUMNS),
-    LIGHTS_LEN
-  };
+  enum LightId { LIGHTS_LEN };
 
-  // RandomPattern random_pattern;
+  LightGrid grid;
   RandomBlockPattern random_block_pattern;
 
   int format = 0;
-  // If set, need to select a cbale to read from.
+  // If set, need to select a cable to read from.
   bool pick_cable = true;
 
   Blinkenlights() {
     config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-    // We randomly pick a style on startup. Could get overriden by json
-    // contents.
-    //    format = (int)floor(random::uniform() * 2);
+    grid.resize(DEFAULT_COLS, DEFAULT_ROWS);
+    random_block_pattern.configure(grid.cols, grid.rows);
+    random_block_pattern.step(false, grid);
   }
 
   ~Blinkenlights() {}
@@ -171,6 +163,134 @@ struct Blinkenlights : Module {
   }
 };
 
+struct BlinkenlightsDisplay : Widget {
+  Blinkenlights* module = nullptr;
+
+  Rect getCellRect(int col, int row, int cols, int rows) const {
+    const float margin_x = mm2px(3.0f);
+    const float margin_y = mm2px(5.0f);
+    const float gap_x = mm2px(2.5f);
+    const float gap_y = mm2px(2.5f);
+
+    float avail_w = std::max(1.f, box.size.x - 2.f * margin_x);
+    float avail_h = std::max(1.f, box.size.y - 2.f * margin_y);
+
+    float cell_w = std::max(1.f, (avail_w - gap_x * (cols - 1)) / cols);
+    float cell_h = std::max(1.f, (avail_h - gap_y * (rows - 1)) / rows);
+
+    float x = margin_x + col * (cell_w + gap_x);
+    float y = margin_y + row * (cell_h + gap_y);
+    return Rect(Vec(x, y), Vec(cell_w, cell_h));
+  }
+
+  void getGridDimensions(int& cols, int& rows) const {
+    if (module) {
+      cols = module->grid.cols;
+      rows = module->grid.rows;
+    } else {
+      cols = Blinkenlights::DEFAULT_COLS;
+      rows = Blinkenlights::DEFAULT_ROWS;
+    }
+  }
+
+  // TODO: Consider writing to a FrameBuffer instead of drawing directly.
+  // Layer 0: panel background and unlit rectangles (affected by room lights).
+  void draw(const DrawArgs& args) override {
+    // Solid black panel background.
+    nvgBeginPath(args.vg);
+    nvgRect(args.vg, 0.f, 0.f, box.size.x, box.size.y);
+    nvgFillColor(args.vg, nvgRGB(0, 0, 0));
+    nvgFill(args.vg);
+
+    int cols = 0;
+    int rows = 0;
+    getGridDimensions(cols, rows);
+    if (cols <= 0 || rows <= 0) {
+      return;
+    }
+
+    const float corner_radius = mm2px(0.8f);
+    for (int col = 0; col < cols; ++col) {
+      for (int row = 0; row < rows; ++row) {
+        Rect r = getCellRect(col, row, cols, rows);
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
+                       corner_radius);
+        nvgFillColor(args.vg, nvgRGB(20, 26, 20));
+        nvgFill(args.vg);
+        nvgStrokeWidth(args.vg, 1.f);
+        nvgStrokeColor(args.vg, nvgRGB(42, 52, 42));
+        nvgStroke(args.vg);
+      }
+    }
+  }
+
+  // Layer 1: emissive lit rectangles (stay bright when room lights are dimmed).
+  void drawLayer(const DrawArgs& args, int layer) override {
+    if (layer != 1) {
+      return;
+    }
+
+    int cols = 0;
+    int rows = 0;
+    getGridDimensions(cols, rows);
+    if (cols <= 0 || rows <= 0) {
+      return;
+    }
+
+    const float corner_radius = mm2px(0.8f);
+    const float halo_feather = mm2px(3.5f);
+
+    for (int col = 0; col < cols; ++col) {
+      for (int row = 0; row < rows; ++row) {
+        float brightness = 0.f;
+        NVGcolor color = SCHEME_GREEN;
+        if (module) {
+          const LightCell& cell = module->grid.at(col, row);
+          brightness = cell.brightness;
+          color = cell.color;
+        } else {
+          // Static preview for the Module Browser.
+          brightness = (col == 0 && row == 1) ? 1.f : 0.f;
+        }
+
+        if (brightness <= 0.f) {
+          // Nothing to lightup here.
+          continue;
+        }
+
+        Rect r = getCellRect(col, row, cols, rows);
+
+        // Soft rectangular halo respecting Rack's haloBrightness setting.
+        float halo_alpha = brightness * settings::haloBrightness * 0.45f;
+        if (halo_alpha > 0.f) {
+          NVGcolor inner = color;
+          inner.a = halo_alpha;
+          NVGcolor outer = color;
+          outer.a = 0.f;
+          NVGpaint glow =
+              nvgBoxGradient(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
+                             corner_radius, halo_feather, inner, outer);
+          nvgBeginPath(args.vg);
+          nvgRect(args.vg, r.pos.x - halo_feather, r.pos.y - halo_feather,
+                  r.size.x + 2.f * halo_feather, r.size.y + 2.f * halo_feather);
+          nvgFillPaint(args.vg, glow);
+          nvgFill(args.vg);
+        }
+
+        // Lit rectangle face.
+        NVGcolor fill = color;
+        fill.a = brightness;
+        nvgBeginPath(args.vg);
+        nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
+                       corner_radius);
+        nvgFillColor(args.vg, fill);
+        nvgFill(args.vg);
+      }
+    }
+  }
+};
+
 struct BlinkenlightsWidget : ModuleWidget {
   // Sometimes we pick a bad cable. This is the time in seconds to wait for a 0
   // -> 10V transition before picking a new cable.
@@ -186,21 +306,18 @@ struct BlinkenlightsWidget : ModuleWidget {
   // For tracking 0.0->10.0 transitions.
   bool was_zero = false;
 
+  BlinkenlightsDisplay* display = nullptr;
+
   BlinkenlightsWidget(Blinkenlights* module) {
     setModule(module);
-    setPanel(
-        createPanel(asset::plugin(pluginInstance, "res/Blinkenlights.svg")));
+    box.size =
+        Vec(Blinkenlights::DEFAULT_WIDTH * RACK_GRID_WIDTH, RACK_GRID_HEIGHT);
 
-    int column = 0;
-    for (int i = 0; i < MAX_LIGHTS_PER_COLUMN * LIGHT_COLUMNS;
-         i = i + MAX_LIGHTS_PER_COLUMN) {
-      for (int j = 0; j < MAX_LIGHTS_PER_COLUMN; ++j) {
-        addChild(createLightCentered<LargeLight<GreenLight>>(
-            mm2px(Vec(6.0 + column * 6.0, 7.0 + (j * 6.0))), module,
-            Blinkenlights::COLUMN0_LIGHT + i + j));
-      }
-      ++column;
-    }
+    display = new BlinkenlightsDisplay();
+    display->module = module;
+    display->box.pos = Vec(0.f, 0.f);
+    display->box.size = box.size;
+    addChild(display);
   }
 
   void findCableToWatch() {
@@ -211,7 +328,7 @@ struct BlinkenlightsWidget : ModuleWidget {
       return;
     }
     std::vector<CableWidget*> candidates;
-    // Find all cables whose input ivalue is currently 0.0 or 10.0.
+    // Find all cables whose input value is currently 0.0 or 10.0.
     // This is a really crude filter for finding "beats" within the patch
     // to respond to.
     for (CableWidget* cw : APP->scene->rack->getCompleteCables()) {
@@ -290,8 +407,7 @@ struct BlinkenlightsWidget : ModuleWidget {
       switch (module->format) {
         case 0:
         default: {
-          module->random_block_pattern.process(new_frame, &module->lights,
-                                               Blinkenlights::COLUMN0_LIGHT);
+          module->random_block_pattern.step(new_frame, module->grid);
           break;
         }
       }
