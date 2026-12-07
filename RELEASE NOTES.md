@@ -1,7 +1,7 @@
 # Release Notes
 
-### 2.0.31
-#### December 5, 2026
+### 2.0.32
+#### December 6, 2026
 Additions to the Memory system of modules.
 
 * [MemoryCV](Memory.md#memorycv) now supports **polyphonic** inputs and outputs on both the **L** and **R** channels (16 channels each). The most straightforward use of this is for recording and manipulating polyphonic V/Oct and Gate performances, such as those from a keyboard. But of course, you can record, manipulate, and playback any polyphonic CV signal, with added flexibility that MemoryCV modules afford.
@@ -10,6 +10,8 @@ Additions to the Memory system of modules.
 * This change also affects how .wav and (especially) [.csv](Memory.md#polyphonic-csv) files are saved and read.
 * I've also added a third method for controlling [Brainwash](https://github.com/mahlenmorris/VCVRack/blob/main/Memory.md#brainwash). Similar to how some tape recorders have a Voice Activated Recording setting, Brainwash now has a [Signal Activated Recording](Memory.md#3-signal-activated-recording-sar) (SAR) setting, which, once set, waits for a signal to start recording and then automatically stops recording after a user-set period of silence.
 * Brainwash also has a new "CANCEL" button, which, when pressed, stops any current recording and DOES NOT save it to the Memory/MemoryCV. 
+
+(Ignore 2.0.31 - it had no changes in it).
 
 ### 2.0.30
 #### November 7, 2026
