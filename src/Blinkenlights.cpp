@@ -6,10 +6,34 @@
 #include <algorithm>
 #include <cmath>
 #include <random>
+#include <string>
 #include <unordered_set>
 #include <vector>
 
 #include "plugin.hpp"
+
+struct NamedColor {
+  const char* id;
+  const char* label;
+  NVGcolor color;
+};
+
+static const int LIGHT_COLORS_COUNT = 9;
+// These triples are:
+// * the name we store internally and use in json
+// * the name that appears in the menu
+// * the color itself as far as the Rack UI code is concerned (NVGcolor)
+static const NamedColor LIGHT_COLORS[LIGHT_COLORS_COUNT] = {
+    {"red", "Red", SCHEME_RED},
+    {"orange", "Orange", SCHEME_ORANGE},
+    {"yellow", "Yellow", SCHEME_YELLOW},
+    {"green", "Green", SCHEME_GREEN},
+    {"cyan", "Cyan", SCHEME_CYAN},
+    {"blue", "Blue", SCHEME_BLUE},
+    {"purple", "Purple", SCHEME_PURPLE},
+    {"white", "White", SCHEME_WHITE},
+    {"light_gray", "Light Gray", SCHEME_LIGHT_GRAY},
+};
 
 struct LightCell {
   float brightness = 0.f;
@@ -41,12 +65,22 @@ struct LightGrid {
       cell.brightness = 0.f;
     }
   }
+
+  void setColor(NVGcolor color) {
+    for (LightCell& cell : cells) {
+      cell.color = color;
+    }
+  }
 };
 
 struct LightPattern {
   virtual ~LightPattern() = default;
   virtual void configure(int cols, int rows) = 0;
   virtual void step(bool new_frame, LightGrid& grid) = 0;
+  // So that patterns can be saved and restored and passed along when a module
+  // is copied.
+  virtual json_t* dataToJson() const { return nullptr; }
+  virtual void dataFromJson(json_t* rootJ, int cols, int rows) {}
 };
 
 struct RandomBlockPattern : LightPattern {
@@ -112,6 +146,50 @@ struct RandomBlockPattern : LightPattern {
       setBlock(grid, blocks[current_cycle], 1.f);
     }
   }
+
+  json_t* dataToJson() const override {
+    json_t* rootJ = json_object();
+    json_t* blocksJ = json_array();
+    for (int block : blocks) {
+      json_array_append_new(blocksJ, json_integer(block));
+    }
+    json_object_set_new(rootJ, "blocks", blocksJ);
+    return rootJ;
+  }
+
+  void dataFromJson(json_t* rootJ, int cols, int rows) override {
+    if (!rootJ || cols <= 0 || rows <= 0) {
+      return;
+    }
+    json_t* blocksJ = json_object_get(rootJ, "blocks");
+    if (!json_is_array(blocksJ)) {
+      return;
+    }
+
+    int expected_count = std::min(MAX_CYCLES, rows);
+    if ((int)json_array_size(blocksJ) != expected_count) {
+      return;
+    }
+
+    std::vector<int> loaded;
+    loaded.reserve(expected_count);
+    for (int i = 0; i < expected_count; ++i) {
+      json_t* elemJ = json_array_get(blocksJ, i);
+      if (!json_is_integer(elemJ)) {
+        return;
+      }
+      int block = (int)json_integer_value(elemJ);
+      if (block < 0 || block >= expected_count) {
+        return;
+      }
+      loaded.push_back(block);
+    }
+
+    blocks = std::move(loaded);
+    previous_cycle = -1;
+    current_cycle = 0;
+    initialized = false;
+  }
 };
 
 struct Blinkenlights : Module {
@@ -128,31 +206,80 @@ struct Blinkenlights : Module {
   RandomBlockPattern random_block_pattern;
 
   int format = 0;
+  std::string color_id = "green";
+  bool invert = false;
   // If set, need to select a cable to read from.
   bool pick_cable = true;
 
   Blinkenlights() {
     config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
+    invert = (random::uniform() >= 0.5f);
     grid.resize(DEFAULT_COLS, DEFAULT_ROWS);
+    grid.setColor(getLightColor());
     random_block_pattern.configure(grid.cols, grid.rows);
     random_block_pattern.step(false, grid);
   }
 
   ~Blinkenlights() {}
 
-  // Save and retrieve menu choice(s) and data.
-  // For now we have an empty version, as I've been told it's better to have
-  // one in case you add to it later.
+  NVGcolor getLightColor() const {
+    for (const NamedColor& entry : LIGHT_COLORS) {
+      if (color_id == entry.id) {
+        return entry.color;
+      }
+    }
+    return SCHEME_GREEN;
+  }
+
+  void setLightColor(const std::string& id) {
+    for (const NamedColor& entry : LIGHT_COLORS) {
+      if (id == entry.id) {
+        color_id = id;
+        grid.setColor(entry.color);
+        return;
+      }
+    }
+  }
+
+  // Save and retrieve menu choice(s) and pattern state.
   json_t* dataToJson() override {
     json_t* rootJ = json_object();
+    json_object_set_new(rootJ, "color", json_string(color_id.c_str()));
+    json_object_set_new(rootJ, "invert", json_boolean(invert));
+    json_t* patternJ = random_block_pattern.dataToJson();
+    if (patternJ) {
+      json_object_set_new(rootJ, "random_block_pattern", patternJ);
+    }
     return rootJ;
   }
 
-  void dataFromJson(json_t* rootJ) override {}
+  void dataFromJson(json_t* rootJ) override {
+    if (!rootJ) {
+      return;
+    }
+    json_t* colorJ = json_object_get(rootJ, "color");
+    if (json_is_string(colorJ)) {
+      setLightColor(json_string_value(colorJ));
+    }
+    json_t* invertJ = json_object_get(rootJ, "invert");
+    if (json_is_boolean(invertJ)) {
+      invert = json_boolean_value(invertJ);
+    }
+    json_t* patternJ = json_object_get(rootJ, "random_block_pattern");
+    if (patternJ) {
+      random_block_pattern.dataFromJson(patternJ, grid.cols, grid.rows);
+      random_block_pattern.step(false, grid);
+    }
+  }
 
   void onRandomize(const RandomizeEvent& e) override {
     Module::onRandomize(e);
     pick_cable = true;
+    invert = (random::uniform() >= 0.5f);
+    color_id = LIGHT_COLORS[(int)(random::uniform() * LIGHT_COLORS_COUNT)].id;
+    grid.setColor(getLightColor());
+    random_block_pattern.configure(grid.cols, grid.rows);
+    random_block_pattern.step(false, grid);
   }
 
   void processBypass(const ProcessArgs& args) override {}
@@ -209,20 +336,29 @@ struct BlinkenlightsDisplay : Widget {
       return;
     }
 
+    // Not drawing the unlit rectangles, for now.
+    /*
     const float corner_radius = mm2px(0.8f);
     for (int col = 0; col < cols; ++col) {
       for (int row = 0; row < rows; ++row) {
+        NVGcolor cell_color =
+            module ? module->grid.at(col, row).color : SCHEME_GREEN;
+        NVGcolor unlit_fill = color::lerp(nvgRGB(18, 18, 18), cell_color,
+    0.08f); NVGcolor unlit_stroke = color::lerp(nvgRGB(38, 38, 38), cell_color,
+    0.14f);
+
         Rect r = getCellRect(col, row, cols, rows);
         nvgBeginPath(args.vg);
         nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
                        corner_radius);
-        nvgFillColor(args.vg, nvgRGB(20, 26, 20));
+        nvgFillColor(args.vg, unlit_fill);
         nvgFill(args.vg);
         nvgStrokeWidth(args.vg, 1.f);
-        nvgStrokeColor(args.vg, nvgRGB(42, 52, 42));
+        nvgStrokeColor(args.vg, unlit_stroke);
         nvgStroke(args.vg);
       }
     }
+      */
   }
 
   // Layer 1: emissive lit rectangles (stay bright when room lights are dimmed).
@@ -239,6 +375,7 @@ struct BlinkenlightsDisplay : Widget {
     }
 
     const float corner_radius = mm2px(0.8f);
+    // How far the soft halo extends beyond the lit rectangle.
     const float halo_feather = mm2px(3.5f);
 
     for (int col = 0; col < cols; ++col) {
@@ -247,7 +384,9 @@ struct BlinkenlightsDisplay : Widget {
         NVGcolor color = SCHEME_GREEN;
         if (module) {
           const LightCell& cell = module->grid.at(col, row);
-          brightness = cell.brightness;
+          brightness =
+              module->invert ? (1.f - cell.brightness) : cell.brightness;
+          brightness = clamp(brightness, 0.f, 1.f);
           color = cell.color;
         } else {
           // Static preview for the Module Browser.
@@ -262,7 +401,7 @@ struct BlinkenlightsDisplay : Widget {
         Rect r = getCellRect(col, row, cols, rows);
 
         // Soft rectangular halo respecting Rack's haloBrightness setting.
-        float halo_alpha = brightness * settings::haloBrightness * 0.45f;
+        float halo_alpha = brightness * settings::haloBrightness;
         if (halo_alpha > 0.f) {
           NVGcolor inner = color;
           inner.a = halo_alpha;
@@ -419,6 +558,17 @@ struct BlinkenlightsWidget : ModuleWidget {
   void appendContextMenu(Menu* menu) override {
     Blinkenlights* module = dynamic_cast<Blinkenlights*>(this->module);
     if (!module) return;
+
+    menu->addChild(new MenuSeparator);
+    menu->addChild(createSubmenuItem("Color", "", [=](Menu* menu) {
+      for (const NamedColor& entry : LIGHT_COLORS) {
+        std::string id = entry.id;
+        menu->addChild(createCheckMenuItem(
+            entry.label, "", [=]() { return module->color_id == id; },
+            [=]() { module->setLightColor(id); }));
+      }
+    }));
+    menu->addChild(createBoolPtrMenuItem("Invert", "", &module->invert));
   }
 };
 
