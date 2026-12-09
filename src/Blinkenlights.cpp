@@ -12,6 +12,11 @@
 
 #include "plugin.hpp"
 
+// #define MEASURE_FRAME_TIME 1
+#ifdef MEASURE_FRAME_TIME
+#include <chrono>
+#endif
+
 struct NamedColor {
   const char* id;
   const char* label;
@@ -293,6 +298,11 @@ struct Blinkenlights : Module {
 struct BlinkenlightsDisplay : Widget {
   Blinkenlights* module = nullptr;
 
+#ifdef MEASURE_FRAME_TIME
+  std::chrono::nanoseconds draw_time_nanos = std::chrono::nanoseconds(0);
+  int draw_frame_count = 0;
+#endif
+
   Rect getCellRect(int col, int row, int cols, int rows) const {
     const float margin_x = mm2px(3.0f);
     const float margin_y = mm2px(5.0f);
@@ -323,42 +333,20 @@ struct BlinkenlightsDisplay : Widget {
   // TODO: Consider writing to a FrameBuffer instead of drawing directly.
   // Layer 0: panel background and unlit rectangles (affected by room lights).
   void draw(const DrawArgs& args) override {
+#ifdef MEASURE_FRAME_TIME
+    auto start_time = std::chrono::high_resolution_clock::now();
+#endif
+
     // Solid black panel background.
     nvgBeginPath(args.vg);
     nvgRect(args.vg, 0.f, 0.f, box.size.x, box.size.y);
     nvgFillColor(args.vg, nvgRGB(0, 0, 0));
     nvgFill(args.vg);
 
-    int cols = 0;
-    int rows = 0;
-    getGridDimensions(cols, rows);
-    if (cols <= 0 || rows <= 0) {
-      return;
-    }
-
-    // Not drawing the unlit rectangles, for now.
-    /*
-    const float corner_radius = mm2px(0.8f);
-    for (int col = 0; col < cols; ++col) {
-      for (int row = 0; row < rows; ++row) {
-        NVGcolor cell_color =
-            module ? module->grid.at(col, row).color : SCHEME_GREEN;
-        NVGcolor unlit_fill = color::lerp(nvgRGB(18, 18, 18), cell_color,
-    0.08f); NVGcolor unlit_stroke = color::lerp(nvgRGB(38, 38, 38), cell_color,
-    0.14f);
-
-        Rect r = getCellRect(col, row, cols, rows);
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
-                       corner_radius);
-        nvgFillColor(args.vg, unlit_fill);
-        nvgFill(args.vg);
-        nvgStrokeWidth(args.vg, 1.f);
-        nvgStrokeColor(args.vg, unlit_stroke);
-        nvgStroke(args.vg);
-      }
-    }
-      */
+#ifdef MEASURE_FRAME_TIME
+    auto elapsed = std::chrono::high_resolution_clock::now() - start_time;
+    draw_time_nanos = draw_time_nanos + elapsed;
+#endif
   }
 
   // Layer 1: emissive lit rectangles (stay bright when room lights are dimmed).
@@ -367,66 +355,84 @@ struct BlinkenlightsDisplay : Widget {
       return;
     }
 
+#ifdef MEASURE_FRAME_TIME
+    auto start_time = std::chrono::high_resolution_clock::now();
+#endif
+
     int cols = 0;
     int rows = 0;
     getGridDimensions(cols, rows);
-    if (cols <= 0 || rows <= 0) {
-      return;
-    }
+    if (cols > 0 && rows > 0) {
+      const float corner_radius = mm2px(0.8f);
+      // How far the soft halo extends beyond the lit rectangle.
+      const float halo_feather = mm2px(3.5f);
 
-    const float corner_radius = mm2px(0.8f);
-    // How far the soft halo extends beyond the lit rectangle.
-    const float halo_feather = mm2px(3.5f);
+      for (int col = 0; col < cols; ++col) {
+        for (int row = 0; row < rows; ++row) {
+          float brightness = 0.f;
+          NVGcolor color = SCHEME_GREEN;
+          if (module) {
+            const LightCell& cell = module->grid.at(col, row);
+            brightness =
+                module->invert ? (1.f - cell.brightness) : cell.brightness;
+            brightness = clamp(brightness, 0.f, 1.f);
+            color = cell.color;
+          } else {
+            // Static preview for the Module Browser.
+            brightness = (col == 0 && row == 1) ? 1.f : 0.f;
+          }
 
-    for (int col = 0; col < cols; ++col) {
-      for (int row = 0; row < rows; ++row) {
-        float brightness = 0.f;
-        NVGcolor color = SCHEME_GREEN;
-        if (module) {
-          const LightCell& cell = module->grid.at(col, row);
-          brightness =
-              module->invert ? (1.f - cell.brightness) : cell.brightness;
-          brightness = clamp(brightness, 0.f, 1.f);
-          color = cell.color;
-        } else {
-          // Static preview for the Module Browser.
-          brightness = (col == 0 && row == 1) ? 1.f : 0.f;
-        }
+          if (brightness <= 0.f) {
+            // Nothing to lightup here.
+            continue;
+          }
 
-        if (brightness <= 0.f) {
-          // Nothing to lightup here.
-          continue;
-        }
+          Rect r = getCellRect(col, row, cols, rows);
 
-        Rect r = getCellRect(col, row, cols, rows);
+          // Soft rectangular halo respecting Rack's haloBrightness setting.
+          float halo_alpha = brightness * settings::haloBrightness;
+          if (halo_alpha > 0.f) {
+            NVGcolor inner = color;
+            inner.a = halo_alpha;
+            NVGcolor outer = color;
+            outer.a = 0.f;
+            NVGpaint glow =
+                nvgBoxGradient(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
+                               corner_radius, halo_feather, inner, outer);
+            nvgBeginPath(args.vg);
+            nvgRect(args.vg, r.pos.x - halo_feather, r.pos.y - halo_feather,
+                    r.size.x + 2.f * halo_feather,
+                    r.size.y + 2.f * halo_feather);
+            nvgFillPaint(args.vg, glow);
+            nvgFill(args.vg);
+          }
 
-        // Soft rectangular halo respecting Rack's haloBrightness setting.
-        float halo_alpha = brightness * settings::haloBrightness;
-        if (halo_alpha > 0.f) {
-          NVGcolor inner = color;
-          inner.a = halo_alpha;
-          NVGcolor outer = color;
-          outer.a = 0.f;
-          NVGpaint glow =
-              nvgBoxGradient(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
-                             corner_radius, halo_feather, inner, outer);
+          // Lit rectangle face.
+          NVGcolor fill = color;
+          fill.a = brightness;
           nvgBeginPath(args.vg);
-          nvgRect(args.vg, r.pos.x - halo_feather, r.pos.y - halo_feather,
-                  r.size.x + 2.f * halo_feather, r.size.y + 2.f * halo_feather);
-          nvgFillPaint(args.vg, glow);
+          nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
+                         corner_radius);
+          nvgFillColor(args.vg, fill);
           nvgFill(args.vg);
         }
-
-        // Lit rectangle face.
-        NVGcolor fill = color;
-        fill.a = brightness;
-        nvgBeginPath(args.vg);
-        nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
-                       corner_radius);
-        nvgFillColor(args.vg, fill);
-        nvgFill(args.vg);
       }
     }
+
+#ifdef MEASURE_FRAME_TIME
+    auto elapsed = std::chrono::high_resolution_clock::now() - start_time;
+    draw_time_nanos = draw_time_nanos + elapsed;
+    ++draw_frame_count;
+    if (draw_frame_count >= 500) {
+      double average_frame_time = draw_time_nanos.count() /
+                                  (double)draw_frame_count /
+                                  1000.0;  // Convert to microseconds.
+      WARN("Blinkenlights average drawLayer() time after %d frames: %f us",
+           draw_frame_count, average_frame_time);
+      draw_frame_count = 0;
+      draw_time_nanos = std::chrono::nanoseconds(0);
+    }
+#endif
   }
 };
 
