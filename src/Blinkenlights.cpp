@@ -1,4 +1,4 @@
-// Blinkenlights is a visual module solely devoted to filling the patch with
+// Blinkenlights is a visual module solely devoted to filling a patch with
 // pleasing visual fluff. Inspired by the lighting props on film sets. The name
 // is from cards posted in labs such as described here:
 // https://en.wikipedia.org/wiki/Blinkenlights
@@ -40,12 +40,39 @@ static const NamedColor LIGHT_COLORS[LIGHT_COLORS_COUNT] = {
     {"light_gray", "Light Gray", SCHEME_LIGHT_GRAY},
 };
 
+struct NamedLightChanges {
+  // Name we save.
+  const char* id;
+  // Name we show.
+  const char* name;
+  // Envelope rates (1 / seconds): Large numbers transition states faster than
+  // smaller numbers.
+  float attack_lambda;
+  float decay_lambda;
+};
+
+static const int LIGHT_CHANGES_COUNT = 4;
+static const NamedLightChanges LIGHT_CHANGES[LIGHT_CHANGES_COUNT] = {
+    {"digital", "Digital", 1000.f, 1000.f},
+    {"incandescent", "Incandescent", 80.f, 12.f},
+    {"slow_fade", "Slow Fade", 80.f, 3.f},
+    {"watery", "Watery", 1.f, 1.f},
+};
+
 struct LightCell {
+  // Logical on/off state (0..1) set by LightPattern. Since it takes time to get
+  // to full bright/dark, we need to remember what we're headed to.
+  float target = 0.f;
+  // Current smoothed optical brightness (0..1) rendered by the display.
   float brightness = 0.f;
   NVGcolor color = SCHEME_GREEN;
 };
 
 struct LightGrid {
+  // Envelope rates (1 / seconds) for brightening and dimming.
+  float attack_lambda = 80.f;
+  float decay_lambda = 12.f;
+
   int cols = 0;
   int rows = 0;
   std::vector<LightCell> cells;
@@ -64,16 +91,50 @@ struct LightGrid {
     return cells[row * cols + col];
   }
 
-  // Turns all the lights off.
+  // Turns all the lights off (sets logical target to 0).
   void clear() {
     for (LightCell& cell : cells) {
-      cell.brightness = 0.f;
+      cell.target = 0.f;
     }
   }
 
   void setColor(NVGcolor color) {
     for (LightCell& cell : cells) {
       cell.color = color;
+    }
+  }
+
+  void setLightChanges(float attack, float decay) {
+    attack_lambda = attack;
+    decay_lambda = decay;
+  }
+
+  // Immediately sets displayed brightness to match logical target (with
+  // invert).
+  void snapBrightness(bool invert) {
+    for (LightCell& cell : cells) {
+      float desired = invert ? (1.f - cell.target) : cell.target;
+      cell.brightness = clamp(desired, 0.f, 1.f);
+    }
+  }
+
+  // Advances optical brightness toward target with fast attack / slower decay.
+  void updateBrightness(float dt, bool invert) {
+    if (dt <= 0.f) {
+      return;
+    }
+    for (LightCell& cell : cells) {
+      float desired =
+          clamp(invert ? (1.f - cell.target) : cell.target, 0.f, 1.f);
+      if (cell.brightness == desired) {
+        continue;
+      }
+      float lambda = (desired > cell.brightness) ? attack_lambda : decay_lambda;
+      float alpha = 1.f - std::exp(-lambda * dt);
+      cell.brightness += (desired - cell.brightness) * alpha;
+      if (std::fabs(desired - cell.brightness) < 1e-3f) {
+        cell.brightness = desired;
+      }
     }
   }
 };
@@ -101,7 +162,7 @@ struct RandomBlockPattern : LightPattern {
     int row_end = ((block + 1) * grid.rows) / count;
     for (int col = 0; col < grid.cols; ++col) {
       for (int row = row_start; row < row_end; ++row) {
-        grid.at(col, row).brightness = brightness;
+        grid.at(col, row).target = brightness;
       }
     }
   }
@@ -212,6 +273,7 @@ struct Blinkenlights : Module {
 
   int format = 0;
   std::string color_id = "green";
+  std::string light_change_id = "incandescent";
   bool invert = false;
   // If set, need to select a cable to read from.
   bool pick_cable = true;
@@ -221,8 +283,10 @@ struct Blinkenlights : Module {
     invert = (random::uniform() >= 0.5f);
     grid.resize(DEFAULT_COLS, DEFAULT_ROWS);
     grid.setColor(getLightColor());
+    setLightChange(light_change_id);
     random_block_pattern.configure(grid.cols, grid.rows);
     random_block_pattern.step(false, grid);
+    grid.snapBrightness(invert);
   }
 
   ~Blinkenlights() {}
@@ -246,10 +310,22 @@ struct Blinkenlights : Module {
     }
   }
 
+  void setLightChange(const std::string& id) {
+    for (const NamedLightChanges& entry : LIGHT_CHANGES) {
+      if (id == entry.id) {
+        light_change_id = id;
+        grid.setLightChanges(entry.attack_lambda, entry.decay_lambda);
+        return;
+      }
+    }
+  }
+
   // Save and retrieve menu choice(s) and pattern state.
   json_t* dataToJson() override {
     json_t* rootJ = json_object();
     json_object_set_new(rootJ, "color", json_string(color_id.c_str()));
+    json_object_set_new(rootJ, "light_change",
+                        json_string(light_change_id.c_str()));
     json_object_set_new(rootJ, "invert", json_boolean(invert));
     json_t* patternJ = random_block_pattern.dataToJson();
     if (patternJ) {
@@ -266,6 +342,10 @@ struct Blinkenlights : Module {
     if (json_is_string(colorJ)) {
       setLightColor(json_string_value(colorJ));
     }
+    json_t* lightChangeJ = json_object_get(rootJ, "light_change");
+    if (json_is_string(lightChangeJ)) {
+      setLightChange(json_string_value(lightChangeJ));
+    }
     json_t* invertJ = json_object_get(rootJ, "invert");
     if (json_is_boolean(invertJ)) {
       invert = json_boolean_value(invertJ);
@@ -275,6 +355,7 @@ struct Blinkenlights : Module {
       random_block_pattern.dataFromJson(patternJ, grid.cols, grid.rows);
       random_block_pattern.step(false, grid);
     }
+    grid.snapBrightness(invert);
   }
 
   void onRandomize(const RandomizeEvent& e) override {
@@ -283,8 +364,11 @@ struct Blinkenlights : Module {
     invert = (random::uniform() >= 0.5f);
     color_id = LIGHT_COLORS[(int)(random::uniform() * LIGHT_COLORS_COUNT)].id;
     grid.setColor(getLightColor());
+    setLightChange(
+        LIGHT_CHANGES[(int)(random::uniform() * LIGHT_CHANGES_COUNT)].id);
     random_block_pattern.configure(grid.cols, grid.rows);
     random_block_pattern.step(false, grid);
+    grid.snapBrightness(invert);
   }
 
   void processBypass(const ProcessArgs& args) override {}
@@ -373,9 +457,7 @@ struct BlinkenlightsDisplay : Widget {
           NVGcolor color = SCHEME_GREEN;
           if (module) {
             const LightCell& cell = module->grid.at(col, row);
-            brightness =
-                module->invert ? (1.f - cell.brightness) : cell.brightness;
-            brightness = clamp(brightness, 0.f, 1.f);
+            brightness = clamp(cell.brightness, 0.f, 1.f);
             color = cell.color;
           } else {
             // Static preview for the Module Browser.
@@ -448,6 +530,7 @@ struct BlinkenlightsWidget : ModuleWidget {
   // If a cable is unchanging, add it here so we ignore it in the future.
   std::unordered_set<int64_t> ignored_cable_ids;
   double last_transition_time = 0.0;
+  double last_step_time = 0.0;
   // For tracking 0.0->10.0 transitions.
   bool was_zero = false;
 
@@ -512,6 +595,11 @@ struct BlinkenlightsWidget : ModuleWidget {
 
       bool new_frame = false;
       double now = system::getTime();
+      float dt = 0.f;
+      if (last_step_time > 0.0) {
+        dt = clamp((float)(now - last_step_time), 0.f, 0.1f);
+      }
+      last_step_time = now;
       CableWidget* cw =
           (watched_cable_id >= 0 && APP && APP->scene && APP->scene->rack)
               ? APP->scene->rack->getCable(watched_cable_id)
@@ -556,6 +644,7 @@ struct BlinkenlightsWidget : ModuleWidget {
           break;
         }
       }
+      module->grid.updateBrightness(dt, module->invert);
     }
 
     ModuleWidget::step();
@@ -574,7 +663,16 @@ struct BlinkenlightsWidget : ModuleWidget {
             [=]() { module->setLightColor(id); }));
       }
     }));
-    menu->addChild(createBoolPtrMenuItem("Invert", "", &module->invert));
+    menu->addChild(createSubmenuItem("Light Behavior", "", [=](Menu* menu) {
+      for (const NamedLightChanges& entry : LIGHT_CHANGES) {
+        std::string id = entry.id;
+        menu->addChild(createCheckMenuItem(
+            entry.name, "", [=]() { return module->light_change_id == id; },
+            [=]() { module->setLightChange(id); }));
+      }
+    }));
+    menu->addChild(
+        createBoolPtrMenuItem("Most Lights On", "", &module->invert));
   }
 };
 
