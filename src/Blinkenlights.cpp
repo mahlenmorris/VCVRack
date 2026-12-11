@@ -4,7 +4,9 @@
 // https://en.wikipedia.org/wiki/Blinkenlights
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <cstdint>
 #include <random>
 #include <string>
 #include <unordered_set>
@@ -58,6 +60,18 @@ static const NamedLightChanges LIGHT_CHANGES[LIGHT_CHANGES_COUNT] = {
     {"slow_fade", "Slow Fade", 80.f, 3.f},
     {"watery", "Watery", 1.f, 1.f},
 };
+
+// Message passed left-to-right between adjacent Blinkenlights via Rack's
+// expander protocol to propagate menu settings down a row of modules.
+struct BlinkenlightsMessage {
+  // Monotonically increasing sequence ID; 0 means no message yet.
+  uint64_t seq = 0;
+  int color_index = 0;
+  int light_change_index = 0;
+  bool invert = false;
+};
+
+static std::atomic<uint64_t> next_blinkenlights_message_seq{1};
 
 struct LightCell {
   // Logical on/off state (0..1) set by LightPattern. Since it takes time to get
@@ -278,8 +292,19 @@ struct Blinkenlights : Module {
   // If set, need to select a cable to read from.
   bool pick_cable = true;
 
+  // Double-buffered expander messages received from the Blinkenlights to our
+  // left, plus handoff state between the UI and audio threads.
+  BlinkenlightsMessage left_messages[2];
+  uint64_t last_received_seq = 0;
+  BlinkenlightsMessage outgoing_message;
+  std::atomic<bool> send_to_right_requested{false};
+  BlinkenlightsMessage incoming_message;
+  std::atomic<bool> has_incoming_message{false};
+
   Blinkenlights() {
     config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
+    leftExpander.producerMessage = &left_messages[0];
+    leftExpander.consumerMessage = &left_messages[1];
     invert = (random::uniform() >= 0.5f);
     grid.resize(DEFAULT_COLS, DEFAULT_ROWS);
     grid.setColor(getLightColor());
@@ -371,11 +396,118 @@ struct Blinkenlights : Module {
     grid.snapBrightness(invert);
   }
 
-  void processBypass(const ProcessArgs& args) override {}
+  /* How message passing and using works:
+    * Chain propagation (processExpanderMessages()): Runs in process() (and
+      processBypass() so a bypassed module in the middle doesn't break the
+      chain).
+    * Clicking "Copy settings to right" stamps a unique seq and sets an atomic
+      request flag.
+    * processExpanderMessages() pushes the message into
+      rightExpander.module->leftExpander.producerMessage (when the right
+      neighbor is a Blinkenlights) and calls requestMessageFlip().
+    * Each downstream Blinkenlights
+      sees the new seq on its leftExpander.consumerMessage, hands it off to the
+      UI thread (BlinkenlightsWidget::step() -> applyIncomingMessage()) to
+      safely update Color, Light Behavior, and Most Lights On, and immediately
+      forwards the message to its own right neighbor — propagating across the
+      entire contiguous row of Blinkenlights.
+  */
+
+  int getLightColorIndex() const {
+    for (int i = 0; i < LIGHT_COLORS_COUNT; ++i) {
+      if (color_id == LIGHT_COLORS[i].id) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  int getLightChangeIndex() const {
+    for (int i = 0; i < LIGHT_CHANGES_COUNT; ++i) {
+      if (light_change_id == LIGHT_CHANGES[i].id) {
+        return i;
+      }
+    }
+    return 0;
+  }
+
+  bool hasRightBlinkenlights() {
+    Module* right_module = getRightExpander().module;
+    return right_module && right_module->model == modelBlinkenlights;
+  }
+
+  // Called by the menu code, and thus by the UI thread.
+  void requestCopySettingsToRight() {
+    // Set up message contents.
+    outgoing_message.seq =
+        next_blinkenlights_message_seq.fetch_add(1, std::memory_order_relaxed);
+    outgoing_message.color_index = getLightColorIndex();
+    outgoing_message.light_change_index = getLightChangeIndex();
+    outgoing_message.invert = invert;
+    // Tell module process() to do this.
+    send_to_right_requested.store(true, std::memory_order_release);
+  }
+
+  void applyIncomingMessage() {
+    if (incoming_message.color_index >= 0 &&
+        incoming_message.color_index < LIGHT_COLORS_COUNT) {
+      setLightColor(LIGHT_COLORS[incoming_message.color_index].id);
+    }
+    if (incoming_message.light_change_index >= 0 &&
+        incoming_message.light_change_index < LIGHT_CHANGES_COUNT) {
+      setLightChange(LIGHT_CHANGES[incoming_message.light_change_index].id);
+    }
+    invert = incoming_message.invert;
+  }
+
+  void forwardMessageToRight(const BlinkenlightsMessage& msg) {
+    Module* right_module = getRightExpander().module;
+    if (right_module && right_module->model == modelBlinkenlights &&
+        right_module->leftExpander.producerMessage) {
+      BlinkenlightsMessage* right_producer =
+          reinterpret_cast<BlinkenlightsMessage*>(
+              right_module->leftExpander.producerMessage);
+      *right_producer = msg;
+      right_module->leftExpander.requestMessageFlip();
+    }
+  }
+
+  void processExpanderMessages() {
+    // This module is passing message to the right.
+    if (send_to_right_requested.exchange(false, std::memory_order_acquire)) {
+      // Tell Rack to send message rightward.
+      forwardMessageToRight(outgoing_message);
+    }
+
+    // Did we get a message from the left?
+    // I don't love that all this is happening in the audio thread, but it's
+    // the only way to get access to the expander messages?
+    Module* left_module = getLeftExpander().module;
+    if (left_module && left_module->model == modelBlinkenlights &&
+        leftExpander.consumerMessage) {
+      const BlinkenlightsMessage* left_consumer =
+          reinterpret_cast<const BlinkenlightsMessage*>(
+              leftExpander.consumerMessage);
+      if (left_consumer->seq != 0 && left_consumer->seq != last_received_seq) {
+        // Message seen; apply and forward.
+        last_received_seq = left_consumer->seq;
+        incoming_message = *left_consumer;
+        has_incoming_message.store(true, std::memory_order_release);
+        // Propagate down the chain of contiguous Blinkenlights to the right.
+        forwardMessageToRight(*left_consumer);
+      }
+    }
+  }
+
+  void processBypass(const ProcessArgs& args) override {
+    processExpanderMessages();
+  }
 
   void process(const ProcessArgs& args) override {
     // All cable checking and light updates are done in
     // BlinkenlightsWidget::step() so we don't burn audio thread CPU.
+    // Only lightweight expander message forwarding runs here.
+    processExpanderMessages();
   }
 };
 
@@ -587,6 +719,10 @@ struct BlinkenlightsWidget : ModuleWidget {
 
   void step() override {
     Blinkenlights* module = dynamic_cast<Blinkenlights*>(this->module);
+    if (module && module->has_incoming_message.exchange(
+                      false, std::memory_order_acquire)) {
+      module->applyIncomingMessage();
+    }
     if (module && !module->isBypassed()) {
       if (module->pick_cable) {
         module->pick_cable = false;
@@ -673,6 +809,12 @@ struct BlinkenlightsWidget : ModuleWidget {
     }));
     menu->addChild(
         createBoolPtrMenuItem("Most Lights On", "", &module->invert));
+    menu->addChild(new MenuSeparator);
+    MenuItem* copy_right_item =
+        createMenuItem("Copy settings to right", "",
+                       [=]() { module->requestCopySettingsToRight(); });
+    copy_right_item->disabled = !module->hasRightBlinkenlights();
+    menu->addChild(copy_right_item);
   }
 };
 
