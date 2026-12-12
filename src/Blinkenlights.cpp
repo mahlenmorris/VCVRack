@@ -364,6 +364,17 @@ struct Blinkenlights : Module {
     grid.snapBrightness(invert);
   }
 
+  void reconfigurePattern() {
+    switch (format) {
+      case 0:
+      default: {
+        random_block_pattern.configure(grid.cols, grid.rows);
+        random_block_pattern.step(false, grid);
+        break;
+      }
+    }
+  }
+
   // Save and retrieve menu choice(s) and pattern state.
   json_t* dataToJson() override {
     json_t* rootJ = json_object();
@@ -873,6 +884,8 @@ struct BlinkenlightsWidget : ModuleWidget {
     menu->addChild(copy_right_item);
     menu->addChild(createMenuItem("Pick new cable to watch", "",
                                   [=]() { module->pick_cable = true; }));
+    menu->addChild(createMenuItem("Randomize light pattern", "",
+                                  [=]() { module->reconfigurePattern(); }));
   }
 };
 
