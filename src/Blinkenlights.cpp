@@ -289,6 +289,8 @@ struct Blinkenlights : Module {
   std::string color_id = "green";
   std::string light_change_id = "incandescent";
   bool invert = false;
+  // Cable whose input we are watching, or -1 if not found a good cable yet.
+  int64_t watched_cable_id = -1;
   // If set, need to select a cable to read from.
   bool pick_cable = true;
 
@@ -352,6 +354,10 @@ struct Blinkenlights : Module {
     json_object_set_new(rootJ, "light_change",
                         json_string(light_change_id.c_str()));
     json_object_set_new(rootJ, "invert", json_boolean(invert));
+    if (watched_cable_id >= 0) {
+      json_object_set_new(rootJ, "watched_cable_id",
+                          json_integer(watched_cable_id));
+    }
     json_t* patternJ = random_block_pattern.dataToJson();
     if (patternJ) {
       json_object_set_new(rootJ, "random_block_pattern", patternJ);
@@ -374,6 +380,14 @@ struct Blinkenlights : Module {
     json_t* invertJ = json_object_get(rootJ, "invert");
     if (json_is_boolean(invertJ)) {
       invert = json_boolean_value(invertJ);
+    }
+    json_t* cableJ = json_object_get(rootJ, "watched_cable_id");
+    if (json_is_integer(cableJ)) {
+      int64_t id = json_integer_value(cableJ);
+      if (id >= 0) {
+        watched_cable_id = id;
+        pick_cable = false;
+      }
     }
     json_t* patternJ = json_object_get(rootJ, "random_block_pattern");
     if (patternJ) {
@@ -657,8 +671,6 @@ struct BlinkenlightsWidget : ModuleWidget {
   // If we simply cannot find a cable, then switch this often.
   static constexpr double FALLBACK_FRAME_SECONDS = 0.5;
 
-  // Cable whose input we are watching, or -1 if not found a good cable yet.
-  int64_t watched_cable_id = -1;
   // If a cable is unchanging, add it here so we ignore it in the future.
   std::unordered_set<int64_t> ignored_cable_ids;
   double last_transition_time = 0.0;
@@ -680,8 +692,11 @@ struct BlinkenlightsWidget : ModuleWidget {
     addChild(display);
   }
 
-  void findCableToWatch() {
-    watched_cable_id = -1;
+  void findCableToWatch(Blinkenlights* module) {
+    if (!module) {
+      return;
+    }
+    module->watched_cable_id = -1;
     last_transition_time = system::getTime();
     was_zero = false;
     if (!APP || !APP->scene || !APP->scene->rack) {
@@ -711,7 +726,7 @@ struct BlinkenlightsWidget : ModuleWidget {
         index = (int)candidates.size() - 1;
       }
       Cable* cable = candidates[index]->cable;
-      watched_cable_id = cable->id;
+      module->watched_cable_id = cable->id;
       float v = cable->inputModule->getInput(cable->inputId).getVoltage();
       was_zero = (std::fabs(v) < 1e-4f);
     }
@@ -726,20 +741,23 @@ struct BlinkenlightsWidget : ModuleWidget {
     if (module && !module->isBypassed()) {
       if (module->pick_cable) {
         module->pick_cable = false;
-        findCableToWatch();
+        findCableToWatch(module);
       }
 
       bool new_frame = false;
       double now = system::getTime();
+      if (last_transition_time == 0.0) {
+        last_transition_time = now;
+      }
       float dt = 0.f;
       if (last_step_time > 0.0) {
         dt = clamp((float)(now - last_step_time), 0.f, 0.1f);
       }
       last_step_time = now;
-      CableWidget* cw =
-          (watched_cable_id >= 0 && APP && APP->scene && APP->scene->rack)
-              ? APP->scene->rack->getCable(watched_cable_id)
-              : nullptr;
+      CableWidget* cw = (module->watched_cable_id >= 0 && APP && APP->scene &&
+                         APP->scene->rack)
+                            ? APP->scene->rack->getCable(module->watched_cable_id)
+                            : nullptr;
       if (cw && cw->isComplete() && cw->cable && cw->cable->inputModule &&
           cw->cable->inputId >= 0) {
         float v =
@@ -759,15 +777,16 @@ struct BlinkenlightsWidget : ModuleWidget {
           if (now - last_transition_time > CABLE_TIMEOUT_SECONDS) {
             // Too long without a transition; ignore this cable for this run and
             // find another one.
-            ignored_cable_ids.insert(watched_cable_id);
-            findCableToWatch();
+            ignored_cable_ids.insert(module->watched_cable_id);
+            findCableToWatch(module);
           }
         }
       } else {
-        watched_cable_id = -1;
-        // Fallback schedule when no matching cable is found or cable is
-        // removed.
-        if (now - last_transition_time >= FALLBACK_FRAME_SECONDS) {
+        if (module->watched_cable_id >= 0) {
+          // Saved or previously watched cable no longer exists; pick another.
+          findCableToWatch(module);
+        } else if (now - last_transition_time >= FALLBACK_FRAME_SECONDS) {
+          // Fallback schedule when no matching cable is found.
           new_frame = true;
           last_transition_time = now;
         }
@@ -815,6 +834,8 @@ struct BlinkenlightsWidget : ModuleWidget {
                        [=]() { module->requestCopySettingsToRight(); });
     copy_right_item->disabled = !module->hasRightBlinkenlights();
     menu->addChild(copy_right_item);
+    menu->addChild(createMenuItem("Pick new cable to watch", "",
+                                  [=]() { module->pick_cable = true; }));
   }
 };
 
