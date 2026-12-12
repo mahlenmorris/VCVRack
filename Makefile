@@ -27,6 +27,7 @@ DISTRIBUTABLES += $(wildcard LICENSE*)
 DISTRIBUTABLES += presets
 DISTRIBUTABLES += fonts
 DISTRIBUTABLES += venn-waves
+DISTRIBUTABLES += AI_instructions
 
 # Include the Rack plugin Makefile framework
 include $(RACK_DIR)/plugin.mk
