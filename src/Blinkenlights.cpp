@@ -68,6 +68,7 @@ struct BlinkenlightsMessage {
   uint64_t seq = 0;
   int color_index = 0;
   int light_change_index = 0;
+  int rows = 4;
   bool invert = false;
 };
 
@@ -164,7 +165,7 @@ struct LightPattern {
 };
 
 struct RandomBlockPattern : LightPattern {
-  static constexpr int MAX_CYCLES = 4;
+  static constexpr int MAX_CYCLES = 20;
   std::vector<int> blocks;
   int previous_cycle = -1;
   int current_cycle = 0;
@@ -276,6 +277,8 @@ struct Blinkenlights : Module {
   static constexpr int DEFAULT_WIDTH = 6;  // HP
   static constexpr int DEFAULT_COLS = 1;
   static constexpr int DEFAULT_ROWS = 4;
+  static constexpr int MIN_ROWS = 2;
+  static constexpr int MAX_ROWS = 20;
 
   enum ParamId { PARAMS_LEN };
   enum InputId { INPUTS_LEN };
@@ -347,12 +350,27 @@ struct Blinkenlights : Module {
     }
   }
 
+  void setRows(int new_rows) {
+    new_rows = clamp(new_rows, MIN_ROWS, MAX_ROWS);
+    if (new_rows == grid.rows) {
+      // No change? Nothing else to do.
+      return;
+    }
+    // Change -> reset the pattern and the current cycle.
+    grid.resize(grid.cols, new_rows);
+    grid.setColor(getLightColor());
+    random_block_pattern.configure(grid.cols, grid.rows);
+    random_block_pattern.step(false, grid);
+    grid.snapBrightness(invert);
+  }
+
   // Save and retrieve menu choice(s) and pattern state.
   json_t* dataToJson() override {
     json_t* rootJ = json_object();
     json_object_set_new(rootJ, "color", json_string(color_id.c_str()));
     json_object_set_new(rootJ, "light_change",
                         json_string(light_change_id.c_str()));
+    json_object_set_new(rootJ, "rows", json_integer(grid.rows));
     json_object_set_new(rootJ, "invert", json_boolean(invert));
     if (watched_cable_id >= 0) {
       json_object_set_new(rootJ, "watched_cable_id",
@@ -376,6 +394,10 @@ struct Blinkenlights : Module {
     json_t* lightChangeJ = json_object_get(rootJ, "light_change");
     if (json_is_string(lightChangeJ)) {
       setLightChange(json_string_value(lightChangeJ));
+    }
+    json_t* rowsJ = json_object_get(rootJ, "rows");
+    if (json_is_integer(rowsJ)) {
+      setRows((int)json_integer_value(rowsJ));
     }
     json_t* invertJ = json_object_get(rootJ, "invert");
     if (json_is_boolean(invertJ)) {
@@ -402,6 +424,9 @@ struct Blinkenlights : Module {
     pick_cable = true;
     invert = (random::uniform() >= 0.5f);
     color_id = LIGHT_COLORS[(int)(random::uniform() * LIGHT_COLORS_COUNT)].id;
+    int new_rows =
+        MIN_ROWS + (int)(random::uniform() * (MAX_ROWS - MIN_ROWS + 1));
+    grid.resize(grid.cols, clamp(new_rows, MIN_ROWS, MAX_ROWS));
     grid.setColor(getLightColor());
     setLightChange(
         LIGHT_CHANGES[(int)(random::uniform() * LIGHT_CHANGES_COUNT)].id);
@@ -457,6 +482,7 @@ struct Blinkenlights : Module {
         next_blinkenlights_message_seq.fetch_add(1, std::memory_order_relaxed);
     outgoing_message.color_index = getLightColorIndex();
     outgoing_message.light_change_index = getLightChangeIndex();
+    outgoing_message.rows = grid.rows;
     outgoing_message.invert = invert;
     // Tell module process() to do this.
     send_to_right_requested.store(true, std::memory_order_release);
@@ -472,6 +498,7 @@ struct Blinkenlights : Module {
       setLightChange(LIGHT_CHANGES[incoming_message.light_change_index].id);
     }
     invert = incoming_message.invert;
+    setRows(incoming_message.rows);
   }
 
   void forwardMessageToRight(const BlinkenlightsMessage& msg) {
@@ -754,10 +781,11 @@ struct BlinkenlightsWidget : ModuleWidget {
         dt = clamp((float)(now - last_step_time), 0.f, 0.1f);
       }
       last_step_time = now;
-      CableWidget* cw = (module->watched_cable_id >= 0 && APP && APP->scene &&
-                         APP->scene->rack)
-                            ? APP->scene->rack->getCable(module->watched_cable_id)
-                            : nullptr;
+      CableWidget* cw =
+          (module->watched_cable_id >= 0 && APP && APP->scene &&
+           APP->scene->rack)
+              ? APP->scene->rack->getCable(module->watched_cable_id)
+              : nullptr;
       if (cw && cw->isComplete() && cw->cable && cw->cable->inputModule &&
           cw->cable->inputId >= 0) {
         float v =
@@ -824,6 +852,15 @@ struct BlinkenlightsWidget : ModuleWidget {
         menu->addChild(createCheckMenuItem(
             entry.name, "", [=]() { return module->light_change_id == id; },
             [=]() { module->setLightChange(id); }));
+      }
+    }));
+    menu->addChild(createSubmenuItem("Rows", "", [=](Menu* menu) {
+      for (int rows = Blinkenlights::MIN_ROWS; rows <= Blinkenlights::MAX_ROWS;
+           ++rows) {
+        menu->addChild(createCheckMenuItem(
+            std::to_string(rows), "",
+            [=]() { return module->grid.rows == rows; },
+            [=]() { module->setRows(rows); }));
       }
     }));
     menu->addChild(
