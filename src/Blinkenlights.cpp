@@ -156,16 +156,203 @@ struct LightGrid {
 
 struct LightPattern {
   virtual ~LightPattern() = default;
+  // Initialize the pattern to follow.
   virtual void configure(int cols, int rows) = 0;
-  virtual void step(bool new_frame, LightGrid& grid) = 0;
+  // Update the pattern for the next frame. Probably does nothing if next_frame
+  // is false.
+  virtual void step(bool next_frame, LightGrid& grid) = 0;
   // So that patterns can be saved and restored and passed along when a module
   // is copied.
   virtual json_t* dataToJson() const { return nullptr; }
   virtual void dataFromJson(json_t* rootJ, int cols, int rows) {}
 };
 
+struct SequentialBlockPattern : LightPattern {
+  static constexpr int MAX_ROWS = 20;
+  enum SequenceType {
+    UP,
+    DOWN,
+    UP_DOWN,
+    MIDDLE_OUT,
+    ENDS_IN,
+    SEQUENCE_TYPES_COUNT
+  };
+  SequenceType seq_type = UP;
+  int block_count = 0;
+  int previous_cycle = -1;
+  int current_cycle = 0;
+  bool initialized = false;
+
+  // How many steps there are in one complete cycle of lights.
+  int cycleLength() const {
+    if (block_count <= 0) {
+      return 0;
+    }
+    switch (seq_type) {
+      case UP:
+      case DOWN:
+        return block_count;
+      case UP_DOWN:
+        return (block_count <= 2) ? block_count : (2 * block_count - 2);
+      case MIDDLE_OUT:
+      case ENDS_IN:
+        return (block_count <= 2) ? block_count : ((block_count + 1) / 2);
+      default:
+        return block_count;
+    }
+  }
+
+  void setBlock(LightGrid& grid, int block, float brightness) const {
+    if (block_count <= 0 || block < 0 || block >= block_count) {
+      return;
+    }
+    int row_start = (block * grid.rows) / block_count;
+    int row_end = ((block + 1) * grid.rows) / block_count;
+    for (int col = 0; col < grid.cols; ++col) {
+      for (int row = row_start; row < row_end; ++row) {
+        grid.at(col, row).target = brightness;
+      }
+    }
+  }
+
+  // Sets the brightness of all lights in 'grid' that are lit in step 'cycle' to
+  // 'brightness'.
+  void setCycle(LightGrid& grid, int cycle, float brightness) const {
+    switch (seq_type) {
+      case UP: {
+        setBlock(grid, block_count - 1 - cycle, brightness);
+        break;
+      }
+      case DOWN: {
+        setBlock(grid, cycle, brightness);
+        break;
+      }
+      case UP_DOWN: {
+        int block = (cycle < block_count) ? (block_count - 1 - cycle)
+                                          : (cycle - (block_count - 1));
+        setBlock(grid, block, brightness);
+        break;
+      }
+      case MIDDLE_OUT: {
+        if (block_count <= 2) {
+          setBlock(grid, cycle, brightness);
+        } else {
+          int left = (block_count - 1) / 2 - cycle;
+          int right = block_count / 2 + cycle;
+          setBlock(grid, left, brightness);
+          if (right != left) {
+            setBlock(grid, right, brightness);
+          }
+        }
+        break;
+      }
+      case ENDS_IN: {
+        if (block_count <= 2) {
+          setBlock(grid, cycle, brightness);
+        } else {
+          int left = cycle;
+          int right = block_count - 1 - cycle;
+          setBlock(grid, left, brightness);
+          if (right != left) {
+            setBlock(grid, right, brightness);
+          }
+        }
+        break;
+      }
+      default:
+        break;
+    }
+  }
+
+  void configure(int cols, int rows) override {
+    block_count = std::min(MAX_ROWS, rows);
+    previous_cycle = -1;
+    current_cycle = 0;
+    initialized = false;
+
+    if (cols <= 0 || rows <= 0) {
+      block_count = 0;
+      return;
+    }
+
+    // Pick a SequenceType at random.
+    int type_idx =
+        clamp((int)std::floor(random::uniform() *
+                              (int)SequenceType::SEQUENCE_TYPES_COUNT),
+              0, (int)SequenceType::SEQUENCE_TYPES_COUNT - 1);
+    seq_type = (SequenceType)type_idx;
+
+    // Pick a random place in the sequence to start at.
+    int len = cycleLength();
+    if (len > 0) {
+      current_cycle =
+          clamp((int)std::floor(random::uniform() * len), 0, len - 1);
+    }
+  }
+
+  void step(bool next_frame, LightGrid& grid) override {
+    int len = cycleLength();
+    if (len <= 0) {
+      return;
+    }
+
+    if (!initialized) {
+      grid.clear();
+      setCycle(grid, current_cycle, 1.f);
+      initialized = true;
+      return;
+    }
+
+    if (next_frame) {
+      previous_cycle = current_cycle;
+      current_cycle = (current_cycle + 1) % len;
+
+      // Turn off all the previously lit cells.
+      setCycle(grid, previous_cycle, 0.f);
+      // Turn on all the new cells.
+      setCycle(grid, current_cycle, 1.f);
+    }
+  }
+
+  json_t* dataToJson() const override {
+    json_t* rootJ = json_object();
+    json_object_set_new(rootJ, "seq_type", json_integer((int)seq_type));
+    json_object_set_new(rootJ, "current_cycle", json_integer(current_cycle));
+    return rootJ;
+  }
+
+  void dataFromJson(json_t* rootJ, int cols, int rows) override {
+    if (!rootJ || cols <= 0 || rows <= 0) {
+      return;
+    }
+    block_count = std::min(MAX_ROWS, rows);
+
+    json_t* typeJ = json_object_get(rootJ, "seq_type");
+    if (json_is_integer(typeJ)) {
+      int type_idx = (int)json_integer_value(typeJ);
+      if (type_idx >= 0 && type_idx < (int)SequenceType::SEQUENCE_TYPES_COUNT) {
+        seq_type = (SequenceType)type_idx;
+      }
+    }
+
+    int len = cycleLength();
+    current_cycle = 0;
+    json_t* cycleJ = json_object_get(rootJ, "current_cycle");
+    if (json_is_integer(cycleJ) && len > 0) {
+      int loaded_cycle = (int)json_integer_value(cycleJ);
+      if (loaded_cycle >= 0 && loaded_cycle < len) {
+        current_cycle = loaded_cycle;
+      }
+    }
+
+    previous_cycle = -1;
+    initialized = false;
+  }
+};
+
 struct RandomBlockPattern : LightPattern {
-  static constexpr int MAX_CYCLES = 20;
+  static constexpr int MAX_ROWS = 20;
+  // Shuffled list of segment numbers [0 .. rows-1].
   std::vector<int> blocks;
   int previous_cycle = -1;
   int current_cycle = 0;
@@ -193,9 +380,9 @@ struct RandomBlockPattern : LightPattern {
     }
 
     // Initialize blocks to 0..cycle_count-1.
-    int cycle_count = std::min(MAX_CYCLES, rows);
-    blocks.resize(cycle_count);
-    for (int i = 0; i < cycle_count; ++i) {
+    int row_count = std::min(MAX_ROWS, rows);
+    blocks.resize(row_count);
+    for (int i = 0; i < row_count; ++i) {
       blocks[i] = i;
     }
 
@@ -205,7 +392,7 @@ struct RandomBlockPattern : LightPattern {
     std::shuffle(blocks.begin(), blocks.end(), random_source);
   }
 
-  void step(bool new_frame, LightGrid& grid) override {
+  void step(bool next_frame, LightGrid& grid) override {
     if (blocks.empty()) {
       return;
     }
@@ -217,7 +404,7 @@ struct RandomBlockPattern : LightPattern {
       return;
     }
 
-    if (new_frame) {
+    if (next_frame) {
       previous_cycle = current_cycle;
       current_cycle = (current_cycle + 1) % (int)blocks.size();
 
@@ -247,7 +434,7 @@ struct RandomBlockPattern : LightPattern {
       return;
     }
 
-    int expected_count = std::min(MAX_CYCLES, rows);
+    int expected_count = std::min(MAX_ROWS, rows);
     if ((int)json_array_size(blocksJ) != expected_count) {
       return;
     }
@@ -287,6 +474,7 @@ struct Blinkenlights : Module {
 
   LightGrid grid;
   RandomBlockPattern random_block_pattern;
+  SequentialBlockPattern sequential_block_pattern;
 
   int format = 0;
   std::string color_id = "green";
@@ -314,12 +502,39 @@ struct Blinkenlights : Module {
     grid.resize(DEFAULT_COLS, DEFAULT_ROWS);
     grid.setColor(getLightColor());
     setLightChange(light_change_id);
-    random_block_pattern.configure(grid.cols, grid.rows);
-    random_block_pattern.step(false, grid);
-    grid.snapBrightness(invert);
+    pickRandomFormat();
+    reset_patterns();
   }
 
   ~Blinkenlights() {}
+
+  LightPattern& activePattern() {
+    switch (format) {
+      case 1:
+        return sequential_block_pattern;
+      case 0:
+      default:
+        return random_block_pattern;
+    }
+  }
+
+  void pickRandomFormat() {
+    // 66.6% chance of format 0 (RandomBlockPattern), 33.3% chance of format 1
+    // (SequentialBlockPattern).
+    format = (random::uniform() < (2.f / 3.f)) ? 0 : 1;
+  }
+
+  void reset_patterns() {
+    random_block_pattern.configure(grid.cols, grid.rows);
+    sequential_block_pattern.configure(grid.cols, grid.rows);
+    activePattern().step(false, grid);
+    grid.snapBrightness(invert);
+  }
+
+  void randomizePattern() {
+    pickRandomFormat();
+    reset_patterns();
+  }
 
   NVGcolor getLightColor() const {
     for (const NamedColor& entry : LIGHT_COLORS) {
@@ -359,20 +574,7 @@ struct Blinkenlights : Module {
     // Change -> reset the pattern and the current cycle.
     grid.resize(grid.cols, new_rows);
     grid.setColor(getLightColor());
-    random_block_pattern.configure(grid.cols, grid.rows);
-    random_block_pattern.step(false, grid);
-    grid.snapBrightness(invert);
-  }
-
-  void reconfigurePattern() {
-    switch (format) {
-      case 0:
-      default: {
-        random_block_pattern.configure(grid.cols, grid.rows);
-        random_block_pattern.step(false, grid);
-        break;
-      }
-    }
+    reset_patterns();
   }
 
   // Save and retrieve menu choice(s) and pattern state.
@@ -383,13 +585,18 @@ struct Blinkenlights : Module {
                         json_string(light_change_id.c_str()));
     json_object_set_new(rootJ, "rows", json_integer(grid.rows));
     json_object_set_new(rootJ, "invert", json_boolean(invert));
+    json_object_set_new(rootJ, "format", json_integer(format));
     if (watched_cable_id >= 0) {
       json_object_set_new(rootJ, "watched_cable_id",
                           json_integer(watched_cable_id));
     }
-    json_t* patternJ = random_block_pattern.dataToJson();
-    if (patternJ) {
-      json_object_set_new(rootJ, "random_block_pattern", patternJ);
+    json_t* randomPatternJ = random_block_pattern.dataToJson();
+    if (randomPatternJ) {
+      json_object_set_new(rootJ, "random_block_pattern", randomPatternJ);
+    }
+    json_t* seqPatternJ = sequential_block_pattern.dataToJson();
+    if (seqPatternJ) {
+      json_object_set_new(rootJ, "sequential_block_pattern", seqPatternJ);
     }
     return rootJ;
   }
@@ -414,6 +621,13 @@ struct Blinkenlights : Module {
     if (json_is_boolean(invertJ)) {
       invert = json_boolean_value(invertJ);
     }
+    json_t* formatJ = json_object_get(rootJ, "format");
+    if (json_is_integer(formatJ)) {
+      int loaded_format = (int)json_integer_value(formatJ);
+      if (loaded_format == 0 || loaded_format == 1) {
+        format = loaded_format;
+      }
+    }
     json_t* cableJ = json_object_get(rootJ, "watched_cable_id");
     if (json_is_integer(cableJ)) {
       int64_t id = json_integer_value(cableJ);
@@ -422,11 +636,15 @@ struct Blinkenlights : Module {
         pick_cable = false;
       }
     }
-    json_t* patternJ = json_object_get(rootJ, "random_block_pattern");
-    if (patternJ) {
-      random_block_pattern.dataFromJson(patternJ, grid.cols, grid.rows);
-      random_block_pattern.step(false, grid);
+    json_t* randomPatternJ = json_object_get(rootJ, "random_block_pattern");
+    if (randomPatternJ) {
+      random_block_pattern.dataFromJson(randomPatternJ, grid.cols, grid.rows);
     }
+    json_t* seqPatternJ = json_object_get(rootJ, "sequential_block_pattern");
+    if (seqPatternJ) {
+      sequential_block_pattern.dataFromJson(seqPatternJ, grid.cols, grid.rows);
+    }
+    activePattern().step(false, grid);
     grid.snapBrightness(invert);
   }
 
@@ -441,9 +659,7 @@ struct Blinkenlights : Module {
     grid.setColor(getLightColor());
     setLightChange(
         LIGHT_CHANGES[(int)(random::uniform() * LIGHT_CHANGES_COUNT)].id);
-    random_block_pattern.configure(grid.cols, grid.rows);
-    random_block_pattern.step(false, grid);
-    grid.snapBrightness(invert);
+    randomizePattern();
   }
 
   /* How message passing and using works:
@@ -831,13 +1047,7 @@ struct BlinkenlightsWidget : ModuleWidget {
         }
       }
 
-      switch (module->format) {
-        case 0:
-        default: {
-          module->random_block_pattern.step(new_frame, module->grid);
-          break;
-        }
-      }
+      module->activePattern().step(new_frame, module->grid);
       module->grid.updateBrightness(dt, module->invert);
     }
 
@@ -885,7 +1095,7 @@ struct BlinkenlightsWidget : ModuleWidget {
     menu->addChild(createMenuItem("Pick new cable to watch", "",
                                   [=]() { module->pick_cable = true; }));
     menu->addChild(createMenuItem("Randomize light pattern", "",
-                                  [=]() { module->reconfigurePattern(); }));
+                                  [=]() { module->randomizePattern(); }));
   }
 };
 
