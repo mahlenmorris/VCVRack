@@ -70,6 +70,7 @@ struct BlinkenlightsMessage {
   int light_change_index = 0;
   int rows = 4;
   bool invert = false;
+  bool logo_mask = false;
 };
 
 static std::atomic<uint64_t> next_blinkenlights_message_seq{1};
@@ -480,6 +481,7 @@ struct Blinkenlights : Module {
   std::string color_id = "green";
   std::string light_change_id = "incandescent";
   bool invert = false;
+  bool logo_mask = false;
   // Cable whose input we are watching, or -1 if not found a good cable yet.
   int64_t watched_cable_id = -1;
   // If set, need to select a cable to read from.
@@ -504,6 +506,7 @@ struct Blinkenlights : Module {
     setLightChange(light_change_id);
     pickRandomFormat();
     reset_patterns();
+    // We intentionally only set logo_mask when user requests it.
   }
 
   ~Blinkenlights() {}
@@ -523,7 +526,6 @@ struct Blinkenlights : Module {
     // (SequentialBlockPattern).
     format = (random::uniform() < (2.f / 3.f)) ? 0 : 1;
   }
-
   void reset_patterns() {
     random_block_pattern.configure(grid.cols, grid.rows);
     sequential_block_pattern.configure(grid.cols, grid.rows);
@@ -585,6 +587,7 @@ struct Blinkenlights : Module {
                         json_string(light_change_id.c_str()));
     json_object_set_new(rootJ, "rows", json_integer(grid.rows));
     json_object_set_new(rootJ, "invert", json_boolean(invert));
+    json_object_set_new(rootJ, "logo_mask", json_boolean(logo_mask));
     json_object_set_new(rootJ, "format", json_integer(format));
     if (watched_cable_id >= 0) {
       json_object_set_new(rootJ, "watched_cable_id",
@@ -602,8 +605,8 @@ struct Blinkenlights : Module {
   }
 
   void dataFromJson(json_t* rootJ) override {
+    return;
     if (!rootJ) {
-      return;
     }
     json_t* colorJ = json_object_get(rootJ, "color");
     if (json_is_string(colorJ)) {
@@ -620,6 +623,10 @@ struct Blinkenlights : Module {
     json_t* invertJ = json_object_get(rootJ, "invert");
     if (json_is_boolean(invertJ)) {
       invert = json_boolean_value(invertJ);
+    }
+    json_t* logoMaskJ = json_object_get(rootJ, "logo_mask");
+    if (json_is_boolean(logoMaskJ)) {
+      logo_mask = json_boolean_value(logoMaskJ);
     }
     json_t* formatJ = json_object_get(rootJ, "format");
     if (json_is_integer(formatJ)) {
@@ -660,6 +667,7 @@ struct Blinkenlights : Module {
     setLightChange(
         LIGHT_CHANGES[(int)(random::uniform() * LIGHT_CHANGES_COUNT)].id);
     randomizePattern();
+    // We intentionally only set logo_mask when user requests it.
   }
 
   /* How message passing and using works:
@@ -711,6 +719,7 @@ struct Blinkenlights : Module {
     outgoing_message.light_change_index = getLightChangeIndex();
     outgoing_message.rows = grid.rows;
     outgoing_message.invert = invert;
+    outgoing_message.logo_mask = logo_mask;
     // Tell module process() to do this.
     send_to_right_requested.store(true, std::memory_order_release);
   }
@@ -725,6 +734,7 @@ struct Blinkenlights : Module {
       setLightChange(LIGHT_CHANGES[incoming_message.light_change_index].id);
     }
     invert = incoming_message.invert;
+    logo_mask = incoming_message.logo_mask;
     setRows(incoming_message.rows);
   }
 
@@ -787,21 +797,164 @@ struct BlinkenlightsDisplay : Widget {
   int draw_frame_count = 0;
 #endif
 
-  Rect getCellRect(int col, int row, int cols, int rows) const {
+  // Returns the actual content area available for lights.
+  Rect getContentRect() const {
     const float margin_x = mm2px(3.0f);
     const float margin_y = mm2px(5.0f);
+    float avail_w = std::max(1.f, box.size.x - 2.f * margin_x);
+    float avail_h = std::max(1.f, box.size.y - 2.f * margin_y);
+    return Rect(Vec(margin_x, margin_y), Vec(avail_w, avail_h));
+  }
+
+  // Returns the area of a single cell.
+  Rect getCellRect(int col, int row, int cols, int rows) const {
     const float gap_x = mm2px(2.5f);
     const float gap_y = mm2px(2.5f);
 
-    float avail_w = std::max(1.f, box.size.x - 2.f * margin_x);
-    float avail_h = std::max(1.f, box.size.y - 2.f * margin_y);
+    Rect content = getContentRect();
+    float cell_w = std::max(1.f, (content.size.x - gap_x * (cols - 1)) / cols);
+    float cell_h = std::max(1.f, (content.size.y - gap_y * (rows - 1)) / rows);
 
-    float cell_w = std::max(1.f, (avail_w - gap_x * (cols - 1)) / cols);
-    float cell_h = std::max(1.f, (avail_h - gap_y * (rows - 1)) / rows);
-
-    float x = margin_x + col * (cell_w + gap_x);
-    float y = margin_y + row * (cell_h + gap_y);
+    float x = content.pos.x + col * (cell_w + gap_x);
+    float y = content.pos.y + row * (cell_h + gap_y);
     return Rect(Vec(x, y), Vec(cell_w, cell_h));
+  }
+
+  // Clips a convex polygon against an axis-aligned Rect (Sutherland-Hodgman).
+  // Returns the number of output vertices (0 if outside, at most 8 for a quad).
+  // Only used for the logo-shaped lights.
+  static int clipPolygonToRect(const Vec* in_pts, int in_count,
+                               const Rect& cell_rect, Vec* out_pts) {
+    // Each of the 4 rect edges can add at most 1 vertex to a convex polygon,
+    // so a 4-vertex quad can produce at most 8 vertices; 12 leaves a small
+    // safety margin (e.g. for up to 8-vertex inputs) while staying on the
+    // stack with zero heap allocations.
+    constexpr int MAX_VERTICES = 12;
+    Vec buf_a[MAX_VERTICES];
+    Vec buf_b[MAX_VERTICES];
+    int count = std::min(in_count, MAX_VERTICES);
+    for (int i = 0; i < count; ++i) {
+      buf_a[i] = in_pts[i];
+    }
+
+    const float x0 = cell_rect.pos.x;
+    const float x1 = cell_rect.pos.x + cell_rect.size.x;
+    const float y0 = cell_rect.pos.y;
+    const float y1 = cell_rect.pos.y + cell_rect.size.y;
+
+    Vec* src = buf_a;
+    Vec* dst = buf_b;
+    for (int edge = 0; edge < 4 && count > 0; ++edge) {
+      int dst_n = 0;
+      Vec prev = src[count - 1];
+      auto is_inside = [&](const Vec& p) -> bool {
+        switch (edge) {
+          case 0:
+            return p.x >= x0;
+          case 1:
+            return p.x <= x1;
+          case 2:
+            return p.y >= y0;
+          default:
+            return p.y <= y1;
+        }
+      };
+      auto intersect = [&](const Vec& a, const Vec& b) -> Vec {
+        float dx = b.x - a.x;
+        float dy = b.y - a.y;
+        float t = 0.f;
+        switch (edge) {
+          case 0:
+            t = (std::fabs(dx) > 1e-6f) ? ((x0 - a.x) / dx) : 0.f;
+            return Vec(x0, a.y + t * dy);
+          case 1:
+            t = (std::fabs(dx) > 1e-6f) ? ((x1 - a.x) / dx) : 0.f;
+            return Vec(x1, a.y + t * dy);
+          case 2:
+            t = (std::fabs(dy) > 1e-6f) ? ((y0 - a.y) / dy) : 0.f;
+            return Vec(a.x + t * dx, y0);
+          default:
+            t = (std::fabs(dy) > 1e-6f) ? ((y1 - a.y) / dy) : 0.f;
+            return Vec(a.x + t * dx, y1);
+        }
+      };
+
+      bool prev_in = is_inside(prev);
+      for (int i = 0; i < count; ++i) {
+        Vec curr = src[i];
+        bool curr_in = is_inside(curr);
+        if (curr_in) {
+          if (!prev_in && dst_n < MAX_VERTICES) {
+            dst[dst_n++] = intersect(prev, curr);
+          }
+          if (dst_n < 12) {
+            dst[dst_n++] = curr;
+          }
+        } else if (prev_in && dst_n < MAX_VERTICES) {
+          dst[dst_n++] = intersect(prev, curr);
+        }
+        prev = curr;
+        prev_in = curr_in;
+      }
+      count = dst_n;
+      std::swap(src, dst);
+    }
+
+    for (int i = 0; i < count; ++i) {
+      out_pts[i] = src[i];
+    }
+    return count;
+  }
+
+  // Renders the more complicated polygons (i.e., not just simple rectangles)
+  // that the logo-based lights create.
+  static void drawLitPolygon(NVGcontext* vg, const Vec* pts, int count,
+                             NVGcolor color, float brightness,
+                             float corner_radius, float halo_feather) {
+    if (count < 3) {
+      return;
+    }
+
+    // Soft halo over the polygon's tight bounding box (single pass, matching
+    // the rectangle mode).
+    float halo_alpha = brightness * settings::haloBrightness;
+    if (halo_alpha > 0.f) {
+      float min_x = pts[0].x;
+      float max_x = pts[0].x;
+      float min_y = pts[0].y;
+      float max_y = pts[0].y;
+      for (int i = 1; i < count; ++i) {
+        min_x = std::min(min_x, pts[i].x);
+        max_x = std::max(max_x, pts[i].x);
+        min_y = std::min(min_y, pts[i].y);
+        max_y = std::max(max_y, pts[i].y);
+      }
+      float w = max_x - min_x;
+      float h = max_y - min_y;
+      NVGcolor inner = color;
+      inner.a = halo_alpha;
+      NVGcolor outer = color;
+      outer.a = 0.f;
+      NVGpaint glow = nvgBoxGradient(vg, min_x, min_y, w, h, corner_radius,
+                                     halo_feather, inner, outer);
+      nvgBeginPath(vg);
+      nvgRect(vg, min_x - halo_feather, min_y - halo_feather,
+              w + 2.f * halo_feather, h + 2.f * halo_feather);
+      nvgFillPaint(vg, glow);
+      nvgFill(vg);
+    }
+
+    // Lit polygon face.
+    NVGcolor fill = color;
+    fill.a = brightness;
+    nvgBeginPath(vg);
+    nvgMoveTo(vg, pts[0].x, pts[0].y);
+    for (int i = 1; i < count; ++i) {
+      nvgLineTo(vg, pts[i].x, pts[i].y);
+    }
+    nvgClosePath(vg);
+    nvgFillColor(vg, fill);
+    nvgFill(vg);
   }
 
   void getGridDimensions(int& cols, int& rows) const {
@@ -851,6 +1004,33 @@ struct BlinkenlightsDisplay : Widget {
       // How far the soft halo extends beyond the lit rectangle.
       const float halo_feather = mm2px(3.5f);
 
+      const bool use_logo_mask = (module && module->logo_mask);
+      // Tilted "!" motif from Stochastic Telegraph panels (normalized to
+      // content rect): two convex quads (stem and dot).
+      Vec logo_quads[2][4];
+      if (use_logo_mask) {
+        static const float LOGO_NORM[2][4][2] = {
+            // Stem (clockwise: top-left, top-right, bottom-right, bottom-left)
+            {{0.0000f, 0.0174f},
+             {0.5816f, 0.0000f},
+             {0.8361f, 0.7146f},
+             {0.3947f, 0.7278f}},
+            // Dot (clockwise: top-left, top-right, bottom-right, bottom-left)
+            {{0.4074f, 0.8606f},
+             {0.9370f, 0.8448f},
+             {1.0000f, 0.9842f},
+             {0.4704f, 1.0000f}},
+        };
+        Rect content = getContentRect();
+        for (int q = 0; q < 2; ++q) {
+          for (int v = 0; v < 4; ++v) {
+            logo_quads[q][v] =
+                Vec(content.pos.x + LOGO_NORM[q][v][0] * content.size.x,
+                    content.pos.y + LOGO_NORM[q][v][1] * content.size.y);
+          }
+        }
+      }
+
       for (int col = 0; col < cols; ++col) {
         for (int row = 0; row < rows; ++row) {
           float brightness = 0.f;
@@ -869,7 +1049,20 @@ struct BlinkenlightsDisplay : Widget {
             continue;
           }
 
-          Rect r = getCellRect(col, row, cols, rows);
+          Rect cell_rect = getCellRect(col, row, cols, rows);
+
+          if (use_logo_mask) {
+            Vec clipped[12];
+            for (int q = 0; q < 2; ++q) {
+              int clipped_n =
+                  clipPolygonToRect(logo_quads[q], 4, cell_rect, clipped);
+              if (clipped_n >= 3) {
+                drawLitPolygon(args.vg, clipped, clipped_n, color, brightness,
+                               corner_radius, halo_feather);
+              }
+            }
+            continue;
+          }
 
           // Soft rectangular halo respecting Rack's haloBrightness setting.
           float halo_alpha = brightness * settings::haloBrightness;
@@ -878,13 +1071,14 @@ struct BlinkenlightsDisplay : Widget {
             inner.a = halo_alpha;
             NVGcolor outer = color;
             outer.a = 0.f;
-            NVGpaint glow =
-                nvgBoxGradient(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
-                               corner_radius, halo_feather, inner, outer);
+            NVGpaint glow = nvgBoxGradient(
+                args.vg, cell_rect.pos.x, cell_rect.pos.y, cell_rect.size.x,
+                cell_rect.size.y, corner_radius, halo_feather, inner, outer);
             nvgBeginPath(args.vg);
-            nvgRect(args.vg, r.pos.x - halo_feather, r.pos.y - halo_feather,
-                    r.size.x + 2.f * halo_feather,
-                    r.size.y + 2.f * halo_feather);
+            nvgRect(args.vg, cell_rect.pos.x - halo_feather,
+                    cell_rect.pos.y - halo_feather,
+                    cell_rect.size.x + 2.f * halo_feather,
+                    cell_rect.size.y + 2.f * halo_feather);
             nvgFillPaint(args.vg, glow);
             nvgFill(args.vg);
           }
@@ -893,8 +1087,8 @@ struct BlinkenlightsDisplay : Widget {
           NVGcolor fill = color;
           fill.a = brightness;
           nvgBeginPath(args.vg);
-          nvgRoundedRect(args.vg, r.pos.x, r.pos.y, r.size.x, r.size.y,
-                         corner_radius);
+          nvgRoundedRect(args.vg, cell_rect.pos.x, cell_rect.pos.y,
+                         cell_rect.size.x, cell_rect.size.y, corner_radius);
           nvgFillColor(args.vg, fill);
           nvgFill(args.vg);
         }
@@ -1086,6 +1280,8 @@ struct BlinkenlightsWidget : ModuleWidget {
     }));
     menu->addChild(
         createBoolPtrMenuItem("Most Lights On", "", &module->invert));
+    menu->addChild(
+        createBoolPtrMenuItem("Stochastic (!) Mode", "", &module->logo_mask));
     menu->addChild(new MenuSeparator);
     MenuItem* copy_right_item =
         createMenuItem("Copy settings to right", "",
