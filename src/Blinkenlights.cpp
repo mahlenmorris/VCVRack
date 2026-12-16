@@ -605,8 +605,8 @@ struct Blinkenlights : Module {
   }
 
   void dataFromJson(json_t* rootJ) override {
-    return;
     if (!rootJ) {
+      return;
     }
     json_t* colorJ = json_object_get(rootJ, "color");
     if (json_is_string(colorJ)) {
