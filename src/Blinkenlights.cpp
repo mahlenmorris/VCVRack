@@ -482,7 +482,8 @@ struct Blinkenlights : Module {
   std::string light_change_id = "incandescent";
   bool invert = false;
   bool logo_mask = false;
-  // Cable whose input we are watching, or -1 if not found a good cable yet.
+  // Cable whose output port we are watching, or -1 if have not found a good
+  // cable yet.
   int64_t watched_cable_id = -1;
   // If set, need to select a cable to read from.
   bool pick_cable = true;
@@ -492,11 +493,11 @@ struct Blinkenlights : Module {
   static constexpr float WATCH_CHECK_INTERVAL_S =
       0.00025f;  // 0.25 ms (4x 1ms trigger)
   std::atomic<int64_t> watched_module_id{-1};
-  std::atomic<int> watched_input_id{-1};
+  std::atomic<int> watched_output_id{-1};
   std::atomic<bool> transition_detected{false};
   bool audio_was_zero = false;
   int64_t audio_last_module_id = -1;
-  int audio_last_input_id = -1;
+  int audio_last_output_id = -1;
   int watch_sample_countdown = 0;
 
   // Double-buffered expander messages received from the Blinkenlights to our
@@ -789,14 +790,14 @@ struct Blinkenlights : Module {
     }
   }
 
-  // Called by the UI thread to tell process() which module input to watch.
-  void setWatchedInput(int64_t mod_id, int in_id) {
+  // Called by the UI thread to tell process() which module output to watch.
+  void setWatchedOutput(int64_t mod_id, int out_id) {
     if (watched_module_id.load(std::memory_order_relaxed) == mod_id &&
-        watched_input_id.load(std::memory_order_relaxed) == in_id) {
+        watched_output_id.load(std::memory_order_relaxed) == out_id) {
       return;
     }
     watched_module_id.store(-1, std::memory_order_release);
-    watched_input_id.store(in_id, std::memory_order_relaxed);
+    watched_output_id.store(out_id, std::memory_order_relaxed);
     transition_detected.store(false, std::memory_order_relaxed);
     watched_module_id.store(mod_id, std::memory_order_release);
   }
@@ -809,27 +810,27 @@ struct Blinkenlights : Module {
     watch_sample_countdown =
         std::max(1, (int)(args.sampleRate * WATCH_CHECK_INTERVAL_S));
 
-    // The ID of the module to read from.
+    // The ID of the source module driving the cable.
     int64_t mod_id = watched_module_id.load(std::memory_order_acquire);
-    // The port (the INPUT to the *cable*) within the module to read.
-    int in_id = watched_input_id.load(std::memory_order_relaxed);
-    if (mod_id != audio_last_module_id || in_id != audio_last_input_id) {
+    // The OUTPUT port within that module driving the cable.
+    int out_id = watched_output_id.load(std::memory_order_relaxed);
+    if (mod_id != audio_last_module_id || out_id != audio_last_output_id) {
       // We're watching a new port!
       audio_last_module_id = mod_id;
-      audio_last_input_id = in_id;
+      audio_last_output_id = out_id;
       audio_was_zero = false;
     }
-    if (mod_id < 0 || in_id < 0 || !APP || !APP->engine) {
+    if (mod_id < 0 || out_id < 0 || !APP || !APP->engine) {
       // For whatever reason, we cannot read the port.
       return;
     }
 
     Module* target = APP->engine->getModule_NoLock(mod_id);
-    if (!target || in_id >= (int)target->inputs.size()) {
+    if (!target || out_id >= (int)target->outputs.size()) {
       return;
     }
 
-    float v = target->inputs[in_id].getVoltage();
+    float v = target->outputs[out_id].getVoltage();
     if (audio_was_zero && std::fabs(v - 10.f) < 1e-4f) {
       transition_detected.store(true, std::memory_order_release);
       audio_was_zero = false;
@@ -1207,13 +1208,13 @@ struct BlinkenlightsWidget : ModuleWidget {
       return;
     }
     module->watched_cable_id = -1;
-    module->setWatchedInput(-1, -1);
+    module->setWatchedOutput(-1, -1);
     last_transition_time = system::getTime();
     if (!APP || !APP->scene || !APP->scene->rack) {
       return;
     }
     std::vector<CableWidget*> candidates;
-    // Find all cables whose input value is currently 0.0 or 10.0.
+    // Find all cables whose output value is currently 0.0 or 10.0.
     // This is a really crude filter for finding "beats" within the patch
     // to respond to.
     for (CableWidget* cw : APP->scene->rack->getCompleteCables()) {
@@ -1221,8 +1222,8 @@ struct BlinkenlightsWidget : ModuleWidget {
         continue;
       }
       Cable* cable = cw->cable;
-      if (cable->inputModule && cable->inputId >= 0) {
-        float v = cable->inputModule->getInput(cable->inputId).getVoltage();
+      if (cable->outputModule && cable->outputId >= 0) {
+        float v = cable->outputModule->getOutput(cable->outputId).getVoltage();
         if (std::fabs(v) < 1e-4f || std::fabs(v - 10.f) < 1e-4f) {
           // If value is (very close to) 0V or 10, we'll consider it.
           candidates.push_back(cw);
@@ -1238,7 +1239,7 @@ struct BlinkenlightsWidget : ModuleWidget {
       }
       Cable* cable = candidates[index]->cable;
       module->watched_cable_id = cable->id;
-      module->setWatchedInput(cable->inputModule->id, cable->inputId);
+      module->setWatchedOutput(cable->outputModule->id, cable->outputId);
     }
   }
 
@@ -1269,9 +1270,10 @@ struct BlinkenlightsWidget : ModuleWidget {
            APP->scene->rack)
               ? APP->scene->rack->getCable(module->watched_cable_id)
               : nullptr;
-      if (cw && cw->isComplete() && cw->cable && cw->cable->inputModule &&
-          cw->cable->inputId >= 0) {
-        module->setWatchedInput(cw->cable->inputModule->id, cw->cable->inputId);
+      if (cw && cw->isComplete() && cw->cable && cw->cable->outputModule &&
+          cw->cable->outputId >= 0) {
+        module->setWatchedOutput(cw->cable->outputModule->id,
+                                 cw->cable->outputId);
         if (module->transition_detected.exchange(false,
                                                  std::memory_order_acquire)) {
           // Audio thread detected a 0.0 -> 10.0 transition.
@@ -1284,7 +1286,7 @@ struct BlinkenlightsWidget : ModuleWidget {
           findCableToWatch(module);
         }
       } else {
-        module->setWatchedInput(-1, -1);
+        module->setWatchedOutput(-1, -1);
         if (module->watched_cable_id >= 0) {
           // Saved or previously watched cable no longer exists; pick another.
           findCableToWatch(module);
