@@ -81,7 +81,7 @@ struct LightCell {
   float target = 0.f;
   // Current smoothed optical brightness (0..1) rendered by the display.
   float brightness = 0.f;
-  NVGcolor color = SCHEME_GREEN;
+  NVGcolor color = SCHEME_WHITE;
 };
 
 struct LightGrid {
@@ -464,7 +464,7 @@ struct RandomBlockPattern : LightPattern {
 struct Blinkenlights : Module {
   static constexpr int DEFAULT_WIDTH = 6;  // HP
   static constexpr int DEFAULT_COLS = 1;
-  static constexpr int DEFAULT_ROWS = 4;
+  static constexpr int DEFAULT_ROWS = 8;
   static constexpr int MIN_ROWS = 2;
   static constexpr int MAX_ROWS = 20;
 
@@ -478,9 +478,9 @@ struct Blinkenlights : Module {
   SequentialBlockPattern sequential_block_pattern;
 
   int format = 0;
-  std::string color_id = "green";
+  std::string color_id = "white";
   std::string light_change_id = "incandescent";
-  bool invert = false;
+  bool invert = true;
   bool logo_mask = false;
   // Cable whose output port we are watching, or -1 if have not found a good
   // cable yet.
@@ -557,7 +557,7 @@ struct Blinkenlights : Module {
         return entry.color;
       }
     }
-    return SCHEME_GREEN;
+    return SCHEME_WHITE;
   }
 
   void setLightColor(const std::string& id) {
@@ -1028,7 +1028,7 @@ struct BlinkenlightsDisplay : Widget {
       rows = module->grid.rows;
     } else {
       cols = Blinkenlights::DEFAULT_COLS;
-      rows = Blinkenlights::DEFAULT_ROWS;
+      rows = 8;  // Make the browser image interesting.
     }
   }
 
@@ -1099,14 +1099,15 @@ struct BlinkenlightsDisplay : Widget {
       for (int col = 0; col < cols; ++col) {
         for (int row = 0; row < rows; ++row) {
           float brightness = 0.f;
-          NVGcolor color = SCHEME_GREEN;
+          NVGcolor color = SCHEME_WHITE;
           if (module) {
             const LightCell& cell = module->grid.at(col, row);
             brightness = clamp(cell.brightness, 0.f, 1.f);
             color = cell.color;
           } else {
             // Static preview for the Module Browser.
-            brightness = (col == 0 && row == 1) ? 1.f : 0.f;
+            // Leave all but the second one on.
+            brightness = (col == 0 && row == 1) ? 0.f : 1.f;
           }
 
           if (brightness <= 0.f) {
@@ -1157,6 +1158,25 @@ struct BlinkenlightsDisplay : Widget {
           nvgFillColor(args.vg, fill);
           nvgFill(args.vg);
         }
+      }
+    }
+    // With just the lights showing, the module browser image looks like a bug.
+    // Let's put the name of the module on it.
+    if (!module) {
+      std::shared_ptr<Font> font = APP->window->loadFont(
+          asset::plugin(pluginInstance, "fonts/RobotoSlab-Bold.ttf"));
+      if (font) {
+        // Match the tilt angle of the "!" motif stem (~84.4 degrees).
+        const float angle = std::atan2(88.962f, 8.688f);
+        nvgSave(args.vg);
+        nvgTranslate(args.vg, box.size.x * 0.5f, box.size.y * 0.5f);
+        nvgRotate(args.vg, angle);
+        nvgFontSize(args.vg, 80.f);
+        nvgFontFaceId(args.vg, font->handle);
+        nvgTextAlign(args.vg, NVG_ALIGN_CENTER | NVG_ALIGN_MIDDLE);
+        nvgFillColor(args.vg, SCHEME_ORANGE);
+        nvgText(args.vg, 0.f, 0.f, "Blinkenlights", nullptr);
+        nvgRestore(args.vg);
       }
     }
 
