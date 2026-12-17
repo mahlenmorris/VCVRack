@@ -487,6 +487,18 @@ struct Blinkenlights : Module {
   // If set, need to select a cable to read from.
   bool pick_cable = true;
 
+  // Audio-thread cable transition detection (published by UI thread, polled in
+  // process() via APP->engine->getModule_NoLock so pointers can never dangle).
+  static constexpr float WATCH_CHECK_INTERVAL_S =
+      0.00025f;  // 0.25 ms (4x 1ms trigger)
+  std::atomic<int64_t> watched_module_id{-1};
+  std::atomic<int> watched_input_id{-1};
+  std::atomic<bool> transition_detected{false};
+  bool audio_was_zero = false;
+  int64_t audio_last_module_id = -1;
+  int audio_last_input_id = -1;
+  int watch_sample_countdown = 0;
+
   // Double-buffered expander messages received from the Blinkenlights to our
   // left, plus handoff state between the UI and audio threads.
   BlinkenlightsMessage left_messages[2];
@@ -777,15 +789,67 @@ struct Blinkenlights : Module {
     }
   }
 
+  // Called by the UI thread to tell process() which module input to watch.
+  void setWatchedInput(int64_t mod_id, int in_id) {
+    if (watched_module_id.load(std::memory_order_relaxed) == mod_id &&
+        watched_input_id.load(std::memory_order_relaxed) == in_id) {
+      return;
+    }
+    watched_module_id.store(-1, std::memory_order_release);
+    watched_input_id.store(in_id, std::memory_order_relaxed);
+    transition_detected.store(false, std::memory_order_relaxed);
+    watched_module_id.store(mod_id, std::memory_order_release);
+  }
+
+  void processWatchedCable(const ProcessArgs& args) {
+    // To conserve CPU, we don't query the port every sample.
+    if (--watch_sample_countdown > 0) {
+      return;
+    }
+    watch_sample_countdown =
+        std::max(1, (int)(args.sampleRate * WATCH_CHECK_INTERVAL_S));
+
+    // The ID of the module to read from.
+    int64_t mod_id = watched_module_id.load(std::memory_order_acquire);
+    // The port (the INPUT to the *cable*) within the module to read.
+    int in_id = watched_input_id.load(std::memory_order_relaxed);
+    if (mod_id != audio_last_module_id || in_id != audio_last_input_id) {
+      // We're watching a new port!
+      audio_last_module_id = mod_id;
+      audio_last_input_id = in_id;
+      audio_was_zero = false;
+    }
+    if (mod_id < 0 || in_id < 0 || !APP || !APP->engine) {
+      // For whatever reason, we cannot read the port.
+      return;
+    }
+
+    Module* target = APP->engine->getModule_NoLock(mod_id);
+    if (!target || in_id >= (int)target->inputs.size()) {
+      return;
+    }
+
+    float v = target->inputs[in_id].getVoltage();
+    if (audio_was_zero && std::fabs(v - 10.f) < 1e-4f) {
+      transition_detected.store(true, std::memory_order_release);
+      audio_was_zero = false;
+    } else if (std::fabs(v) < 1e-4f) {
+      audio_was_zero = true;
+    } else if (std::fabs(v - 10.f) >= 1e-4f) {
+      audio_was_zero = false;
+    }
+  }
+
   void processBypass(const ProcessArgs& args) override {
     processExpanderMessages();
   }
 
   void process(const ProcessArgs& args) override {
-    // All cable checking and light updates are done in
-    // BlinkenlightsWidget::step() so we don't burn audio thread CPU.
-    // Only lightweight expander message forwarding runs here.
+    // Light updates and cable selection are done in
+    // BlinkenlightsWidget::step(). Only lightweight expander message forwarding
+    // and 0->10V edge detection run here on the audio thread.
     processExpanderMessages();
+    processWatchedCable(args);
   }
 };
 
@@ -1123,8 +1187,6 @@ struct BlinkenlightsWidget : ModuleWidget {
   std::unordered_set<int64_t> ignored_cable_ids;
   double last_transition_time = 0.0;
   double last_step_time = 0.0;
-  // For tracking 0.0->10.0 transitions.
-  bool was_zero = false;
 
   BlinkenlightsDisplay* display = nullptr;
 
@@ -1145,8 +1207,8 @@ struct BlinkenlightsWidget : ModuleWidget {
       return;
     }
     module->watched_cable_id = -1;
+    module->setWatchedInput(-1, -1);
     last_transition_time = system::getTime();
-    was_zero = false;
     if (!APP || !APP->scene || !APP->scene->rack) {
       return;
     }
@@ -1162,6 +1224,7 @@ struct BlinkenlightsWidget : ModuleWidget {
       if (cable->inputModule && cable->inputId >= 0) {
         float v = cable->inputModule->getInput(cable->inputId).getVoltage();
         if (std::fabs(v) < 1e-4f || std::fabs(v - 10.f) < 1e-4f) {
+          // If value is (very close to) 0V or 10, we'll consider it.
           candidates.push_back(cw);
         }
       }
@@ -1175,8 +1238,7 @@ struct BlinkenlightsWidget : ModuleWidget {
       }
       Cable* cable = candidates[index]->cable;
       module->watched_cable_id = cable->id;
-      float v = cable->inputModule->getInput(cable->inputId).getVoltage();
-      was_zero = (std::fabs(v) < 1e-4f);
+      module->setWatchedInput(cable->inputModule->id, cable->inputId);
     }
   }
 
@@ -1209,28 +1271,20 @@ struct BlinkenlightsWidget : ModuleWidget {
               : nullptr;
       if (cw && cw->isComplete() && cw->cable && cw->cable->inputModule &&
           cw->cable->inputId >= 0) {
-        float v =
-            cw->cable->inputModule->getInput(cw->cable->inputId).getVoltage();
-        if (was_zero && std::fabs(v - 10.f) < 1e-4f) {
-          // Did transition from 0.0 -> 10.0, move to new frame of the
-          // animation.
+        module->setWatchedInput(cw->cable->inputModule->id, cw->cable->inputId);
+        if (module->transition_detected.exchange(false,
+                                                 std::memory_order_acquire)) {
+          // Audio thread detected a 0.0 -> 10.0 transition.
           new_frame = true;
-          was_zero = false;
           last_transition_time = now;
-        } else {
-          if (std::fabs(v) < 1e-4f) {
-            was_zero = true;
-          } else if (std::fabs(v - 10.f) >= 1e-4f) {
-            was_zero = false;
-          }
-          if (now - last_transition_time > CABLE_TIMEOUT_SECONDS) {
-            // Too long without a transition; ignore this cable for this run and
-            // find another one.
-            ignored_cable_ids.insert(module->watched_cable_id);
-            findCableToWatch(module);
-          }
+        } else if (now - last_transition_time > CABLE_TIMEOUT_SECONDS) {
+          // Too long without a transition; ignore this cable for this run and
+          // find another one.
+          ignored_cable_ids.insert(module->watched_cable_id);
+          findCableToWatch(module);
         }
       } else {
+        module->setWatchedInput(-1, -1);
         if (module->watched_cable_id >= 0) {
           // Saved or previously watched cable no longer exists; pick another.
           findCableToWatch(module);
