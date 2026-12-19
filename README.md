@@ -889,6 +889,9 @@ Its position can be set (and moved) in a number of ways:
 * * And below that are outputs of the current position of Point.
 * Note that X and Y are independent of each other, meaning that you can, for example, use the inputs above to control the X position of Point, but control the Y solely by clicks on the surface.
 
+#### Movement Files
+To make Point movements easier to create, Venn includes some .WAV files that can be played with many VCV Rack sample players (including my own Memory System). They are in the folder **plugins-[your OS]\StochasticTelegraph\venn-waves** underneath your Rack2 user folder. Play one in Memory and use the left and right outputs as signals to X and Y.
+
 ### Other Controls
 #### DISTANCE Output
 A polyphonic output with as many channels as the highest numbered Circle.
