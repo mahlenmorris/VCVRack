@@ -32,7 +32,7 @@
     {
       "slug": "Blinkenlights",
       "name": "Blinkenlights",
-      "description": "Placed in a patch, it makes light patterns reminiscent of classic physical movie props.",
+      "description": "Placed in a patch, it makes moving light patterns reminiscent of classic physical movie props to the beat of any clock signals or triggers it finds in your patch.",
       "manualUrl": "https://github.com/mahlenmorris/VCVRack/blob/main/README.md#blinkenlights",
       "tags": [
         "Blank",
