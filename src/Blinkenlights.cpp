@@ -1207,6 +1207,7 @@ struct BlinkenlightsWidget : ModuleWidget {
   // If a cable is unchanging, add it here so we ignore it in the future.
   std::unordered_set<int64_t> ignored_cable_ids;
   double last_transition_time = 0.0;
+  double last_cable_search_time = 0.0;
   double last_step_time = 0.0;
 
   BlinkenlightsDisplay* display = nullptr;
@@ -1229,7 +1230,8 @@ struct BlinkenlightsWidget : ModuleWidget {
     }
     module->watched_cable_id = -1;
     module->setWatchedOutput(-1, -1);
-    last_transition_time = system::getTime();
+    double now = system::getTime();
+    last_cable_search_time = now;
     if (!APP || !APP->scene || !APP->scene->rack) {
       return;
     }
@@ -1260,6 +1262,7 @@ struct BlinkenlightsWidget : ModuleWidget {
       Cable* cable = candidates[index]->cable;
       module->watched_cable_id = cable->id;
       module->setWatchedOutput(cable->outputModule->id, cable->outputId);
+      last_transition_time = now;
     }
   }
 
@@ -1310,10 +1313,17 @@ struct BlinkenlightsWidget : ModuleWidget {
         if (module->watched_cable_id >= 0) {
           // Saved or previously watched cable no longer exists; pick another.
           findCableToWatch(module);
-        } else if (now - last_transition_time >= FALLBACK_FRAME_SECONDS) {
-          // Fallback schedule when no matching cable is found.
-          new_frame = true;
-          last_transition_time = now;
+        } else {
+          if (now - last_cable_search_time >= CABLE_TIMEOUT_SECONDS) {
+            // Periodically check for newly added cables while in fallback mode.
+            findCableToWatch(module);
+          }
+          if (module->watched_cable_id < 0 &&
+              now - last_transition_time >= FALLBACK_FRAME_SECONDS) {
+            // Fallback schedule when no matching cable is found.
+            new_frame = true;
+            last_transition_time = now;
+          }
         }
       }
 
