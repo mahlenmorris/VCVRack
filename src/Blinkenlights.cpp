@@ -718,6 +718,11 @@ struct Blinkenlights : Module {
     return 0;
   }
 
+  bool hasLeftBlinkenlights() {
+    Module* left_module = getLeftExpander().module;
+    return left_module && left_module->model == modelBlinkenlights;
+  }
+
   bool hasRightBlinkenlights() {
     Module* right_module = getRightExpander().module;
     return right_module && right_module->model == modelBlinkenlights;
@@ -1032,25 +1037,6 @@ struct BlinkenlightsDisplay : Widget {
     }
   }
 
-  // TODO: Consider writing to a FrameBuffer instead of drawing directly.
-  // Layer 0: panel background and unlit rectangles (affected by room lights).
-  void draw(const DrawArgs& args) override {
-#ifdef MEASURE_FRAME_TIME
-    auto start_time = std::chrono::high_resolution_clock::now();
-#endif
-
-    // Solid black panel background.
-    nvgBeginPath(args.vg);
-    nvgRect(args.vg, 0.f, 0.f, box.size.x, box.size.y);
-    nvgFillColor(args.vg, nvgRGB(0, 0, 0));
-    nvgFill(args.vg);
-
-#ifdef MEASURE_FRAME_TIME
-    auto elapsed = std::chrono::high_resolution_clock::now() - start_time;
-    draw_time_nanos = draw_time_nanos + elapsed;
-#endif
-  }
-
   // Layer 1: emissive lit rectangles (stay bright when room lights are dimmed).
   void drawLayer(const DrawArgs& args, int layer) override {
     if (layer != 1) {
@@ -1222,6 +1208,26 @@ struct BlinkenlightsWidget : ModuleWidget {
     display->box.pos = Vec(0.f, 0.f);
     display->box.size = box.size;
     addChild(display);
+  }
+
+  void draw(const DrawArgs& args) override {
+    Blinkenlights* module = dynamic_cast<Blinkenlights*>(this->module);
+    // Draw the solid black panel background here (outside ModuleWidget::draw's
+    // internal scissor) with slight padding across shared Blinkenlights seams
+    // and top/bottom rail edges so subpixel zoom rounding doesn't expose the
+    // grey Rack rails.
+    float pad_left = (module && module->hasLeftBlinkenlights()) ? 1.f : 0.f;
+    float pad_right = (module && module->hasRightBlinkenlights()) ? 1.f : 0.f;
+    float pad_y = module ? 0.5f : 0.f;
+    nvgShapeAntiAlias(args.vg, 0);
+    nvgBeginPath(args.vg);
+    nvgRect(args.vg, -pad_left, -pad_y, box.size.x + pad_left + pad_right,
+            box.size.y + 2.f * pad_y);
+    nvgFillColor(args.vg, nvgRGB(0, 0, 0));
+    nvgFill(args.vg);
+    nvgShapeAntiAlias(args.vg, 1);
+
+    ModuleWidget::draw(args);
   }
 
   void findCableToWatch(Blinkenlights* module) {
