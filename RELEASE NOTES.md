@@ -1,5 +1,11 @@
 # Release Notes
 
+### 2.0.33
+#### [fill in date]
+
+* New module **Blinkenlights**, a visual blank module that moves lights in time with gates and triggers in your patch. Short [video about it here](https://youtu.be/uR4nAAO8N60).
+* If you thought it might be helpful or interesting to write [BASICally](https://github.com/mahlenmorris/VCVRack/blob/main/BASICally.md) code with an AI/LLM, I've added some hint files to make that easier with Gemini or Claude. See the README.md file in the plugins-[your OS]\StochasticTelegraph\AI_instructions folder underneath your Rack2 user folder.
+
 ### 2.0.32
 #### December 6, 2026
 Additions to the Memory system of modules.

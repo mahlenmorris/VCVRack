@@ -77,6 +77,9 @@ Tipsy text messages.
 the same BASICally module.
 * BASICally colors the text depending on whether it is keywords, comments, strings, variables, numbers, etc, making it easier to understand what you are reading and typing.
 
+## Using an AI to write BASICally code
+To make BASICally code easier to create, BASICally includes some files that can be used by an AI/LLM such as Gemini and Claude to more easily understand BASICally and thus write the code you ask for. These files are in the folder **plugins-[your OS]\StochasticTelegraph\AI_instructions** underneath your Rack2 user folder. Take a look at the README.md file in that directory for more info.
+
 ## The Language
 ### Setting and Using Variables (Assignment and Math)
 Always in the form:

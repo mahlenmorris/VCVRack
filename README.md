@@ -3,6 +3,7 @@ Modules for use with VCV Rack 2.0, with an emphasis on generative and
 self-regulating structure. Exploring the region between random and static.
 
 ![Stochastic Telegraph Modules](images/TheFamily.png)
+* [Blinkenlights](#blinkenlights): In the style of older science-fiction movies, displays repeating meaningless patterns of blinking lights, timed to match any gate or trigger signal it finds in your cables.
 * [Chances](#chances): A random number generator where you select the desired values, their relative frequency, and how values are chosen (e.g., no repeats). Useful as both as a tightly constrained random number generator and as a quantizer for non-note values.
 * [Distribute](#distribute): A random number generator with flexible output ranges and unusually tunable probability distributions.
 * [Drifter](#drifter): Creates sequences of values that can slowly (or quickly) vary, like a series of points doing random walks connected into a series.
@@ -20,6 +21,78 @@ Stochastic Telegraph slant-bang style.
 
 ![Twixt Modules](images/TwixtFamily.png)
 Twixt and Mixt, a pair of premium modules, with [their own documentation](https://github.com/mahlenmorris/STPremium/blob/main/Twixt.md). You can [purchase this plugin here](https://library.vcvrack.com/StochasticTelegraphTwixt).
+
+![Line Break image](images/Separator.png)
+
+# Blinkenlights
+Makes moving patterns of lights in time to a gate or trigger signal it has found in your cables.
+
+![Blinkenlights Examples](images/Blinken_sampler.gif)
+
+## History of the name
+In the computer machine rooms of the early days of computerdom, one might find a sign like the following:
+```
+ACHTUNG!
+ALLES TURISTEN UND NONTEKNISCHEN LOOKENSPEEPERS!
+DAS KOMPUTERMASCHINE IST NICHT FÜR DER GEFINGERPOKEN UND MITTENGRABEN! ODERWISE IST EASY TO SCHNAPPEN DER SPRINGENWERK, BLOWENFUSEN UND POPPENCORKEN MIT SPITZENSPARKEN.
+IST NICHT FÜR GEWERKEN BEI DUMMKOPFEN. DER RUBBERNECKEN SIGHTSEEREN KEEPEN DAS COTTONPICKEN HÄNDER IN DAS POCKETS MUSS.
+ZO RELAXEN UND WATSCHEN DER BLINKENLICHTEN.
+```
+
+(Sourced from [Wikipedia](https://en.wikipedia.org/wiki/Blinkenlights)).
+
+You can also see many examples of [blinkenlights in this video](https://www.youtube.com/watch?v=phPp5oYnps0).
+
+### Uses
+* Make kinda cool visuals you cannot *entirely* control that move to the beat of your patch.
+* Make the background for your next video?
+
+### Techniques
+The stock Rack **Randomize** menu option (Ctrl-R) shows the range of possibilities. Since there are no knobs or inputs, the controllable aspects are limited to the menu options.
+
+If you configure or accidentally arrive at a combination you like, put a bunch of Blinkenlights modules to the immediate right and use the "Copy settings to right" on the left-most one to make a large field.
+
+### Notes on signal following
+* If Blinkenlights cannot find a signal, it will move at 120bpm.
+* It currently only follows cabled outputs that only carry 0V and 10V signals. So it favors clock signals and triggers.
+* If an output it's following doesn't change for 5 seconds, it will start looking for another cable.
+* Once it finds a signal that works, it'll continue following it, even after the patch is saved and reloaded.
+* Because of the above rules, on startup it may take a few seconds for the Blinkenlights to start changing, or to switch from the default 120bpm.
+
+### Menu Options
+#### Color
+Pick the color of the lights from VCV Rack's standard palette.
+#### Light Behavior
+Controls how quickly the lights brighten and fade out:
+* **Digital**: Snaps on and off immediately.
+* **Incandescent** (default): Snaps on quickly and fades out with a brief afterglow, like an incandescent bulb.
+* **Slow Fade**: Snaps on quickly and fades out more slowly.
+* **Watery**: Slowly fades both on and off.
+#### Rows
+Pick the number of rows of lights displayed on the panel, from 2 to 20. Defaults to 8.
+#### Most Lights On
+When not set, at most one or two lights are fully lit at a time. 
+When set, inverts which lights are lit and which are dark, so most of the lights stay on while the pattern moves dark spots through them. When a new Blinkenlights is created, this is randomly chosen.
+#### Stochastic (!) Mode
+When set, masks the lit area into the shape of the tilted Stochastic Telegraph `!` logo. Here's the same pattern with this option shown off and on.
+
+![Stochastic Mode example](images/Blinkenlights_stochasticmode.png)
+
+#### Copy settings to right
+Copies this module's Color, Light Behavior, Rows, Most Lights On, and Stochastic (!) Mode settings to all contiguous Blinkenlights modules directly to its right. Only enabled when another Blinkenlights is adjacent on the right.
+
+![Copy settings example](images/Blinkenlights_copyright.gif)
+
+#### Pick new cable to watch
+Forces Blinkenlights to drop the cable it is currently monitoring and randomly pick another gate or trigger cable from the patch. It may end up with the same cable, though.
+#### Randomize light pattern
+Picks a new light pattern (and order/direction) without changing the Color, Light Behavior, Rows, Most Lights On, Stochastic (!) Mode, or watched cable. 
+
+### Bypass Behavior
+If this module is bypassed, then it will stop changing.
+
+### Related Modules
+Many modules tagged with "Blank" also do nothing or nearly nothing. Some modules from [Sha#Bang! Modules](https://library.vcvrack.com/Sha-Bang-Modules) seem to be mainly about making slowly changing interesting visuals.
 
 ![Line Break image](images/Separator.png)
 
@@ -815,6 +888,9 @@ Its position can be set (and moved) in a number of ways:
 * * Below that, inputs with attenuverters are added to the values from the inputs (or last clicked position).
 * * And below that are outputs of the current position of Point.
 * Note that X and Y are independent of each other, meaning that you can, for example, use the inputs above to control the X position of Point, but control the Y solely by clicks on the surface.
+
+#### Movement Files
+To make Point movements easier to create, Venn includes some .WAV files that can be played with many VCV Rack sample players (including my own Memory System). They are in the folder **plugins-[your OS]\StochasticTelegraph\venn-waves** underneath your Rack2 user folder. Play one in Memory and use the left and right outputs as signals to X and Y.
 
 ### Other Controls
 #### DISTANCE Output
