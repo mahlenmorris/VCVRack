@@ -31,13 +31,12 @@ Makes moving patterns of lights in time to a gate or trigger signal it has found
 
 ## History of the name
 In the computer machine rooms of the early days of computerdom, one might find a sign like the following:
-```
+
 ACHTUNG!
 ALLES TURISTEN UND NONTEKNISCHEN LOOKENSPEEPERS!
 DAS KOMPUTERMASCHINE IST NICHT FÜR DER GEFINGERPOKEN UND MITTENGRABEN! ODERWISE IST EASY TO SCHNAPPEN DER SPRINGENWERK, BLOWENFUSEN UND POPPENCORKEN MIT SPITZENSPARKEN.
 IST NICHT FÜR GEWERKEN BEI DUMMKOPFEN. DER RUBBERNECKEN SIGHTSEEREN KEEPEN DAS COTTONPICKEN HÄNDER IN DAS POCKETS MUSS.
 ZO RELAXEN UND WATSCHEN DER BLINKENLICHTEN.
-```
 
 (Sourced from [Wikipedia](https://en.wikipedia.org/wiki/Blinkenlights)).
 
