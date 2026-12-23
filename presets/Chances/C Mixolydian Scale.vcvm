@@ -1,0 +1,111 @@
+{
+  "plugin": "StochasticTelegraph",
+  "model": "Chances",
+  "version": "2.0.34",
+  "params": [
+    {
+      "value": 0.0,
+      "id": 0
+    },
+    {
+      "value": 0.0,
+      "id": 1
+    },
+    {
+      "value": 0.0,
+      "id": 2
+    },
+    {
+      "value": 0.0,
+      "id": 3
+    },
+    {
+      "value": 0.0,
+      "id": 4
+    },
+    {
+      "value": 0.0,
+      "id": 5
+    },
+    {
+      "value": 0.16666667,
+      "id": 6
+    },
+    {
+      "value": 0.33333334,
+      "id": 7
+    },
+    {
+      "value": 0.41666666,
+      "id": 8
+    },
+    {
+      "value": 0.58333331,
+      "id": 9
+    },
+    {
+      "value": 0.75,
+      "id": 10
+    },
+    {
+      "value": 0.83333331,
+      "id": 11
+    },
+    {
+      "value": 0.0,
+      "id": 12
+    },
+    {
+      "value": 0.0,
+      "id": 13
+    },
+    {
+      "value": 0.0,
+      "id": 14
+    },
+    {
+      "value": 10.0,
+      "id": 15
+    },
+    {
+      "value": 10.0,
+      "id": 16
+    },
+    {
+      "value": 10.0,
+      "id": 17
+    },
+    {
+      "value": 10.0,
+      "id": 18
+    },
+    {
+      "value": 10.0,
+      "id": 19
+    },
+    {
+      "value": 10.0,
+      "id": 20
+    },
+    {
+      "value": 10.0,
+      "id": 21
+    },
+    {
+      "value": 0.0,
+      "id": 22
+    },
+    {
+      "value": 0.0,
+      "id": 23
+    },
+    {
+      "value": 0.0,
+      "id": 24
+    }
+  ],
+  "data": {
+    "input_range": 0,
+    "default_out_channel_count": 1
+  }
+}
