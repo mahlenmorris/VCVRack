@@ -140,7 +140,7 @@ If CONT is on, then TRIG will be largely ignored, except for how it affects the 
 #### CONT Button
 If set (light is lit), then Chances will continuously generate new random values on every sample.
 #### STYLE
-There are four different kinds of STYLE, each with a different effect on how values are chosen.
+There are six different kinds of STYLE, each with a different effect on how values are chosen.
 
 To make this easier to visualize, imagine that you have three COUNT+VALUE pairs:
 
@@ -241,10 +241,14 @@ A 2nd TRIG is observed, and we chose a value. It cannot be -1, because now *its*
 | 1.5 | 5 | 0.67 | 3.35 |
 | 3.14 | 2 | 0.0 | 0 |
 
+**Shuffle and Repeat** - Like **Shuffling**, this shuffles the **List** into a random order and steps through it. Unlike **Shuffling**, when it reaches the end of the shuffled list, it repeats that same order over and over instead of reshuffling. It will keep repeating that shuffled sequence until a trigger is received at RESET, which forces a new shuffle. Note that RESET is when this style picks up any changes to VALUE/COUNT.
+
+Like **Shuffling**, each OUT channel has its own separate shuffled list.
+
 #### RESET Input
 As the name implies, resets the state of the value selection algorithm, if it has any. A trigger received by RESET does the following:
 * Sampling/Input Selection - no effect
-* Shuffling - forces an immediate reshuffle
+* Shuffling / Shuffle and Repeat - forces an immediate reshuffle
 * No Repeats - forgets the most recently chosen value, allowing it to repeat on the next TRIG
 * No Repeats 2 - clears all weights.
 

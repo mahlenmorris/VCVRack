@@ -175,9 +175,9 @@ struct Chances : Module {
 
   Chances() {
     config(PARAMS_LEN, INPUTS_LEN, OUTPUTS_LEN, LIGHTS_LEN);
-    configSwitch(STYLE_PARAM, 0, 4, 0, "Value Choosen by",
+    configSwitch(STYLE_PARAM, 0, 5, 0, "Value Choosen by",
                  {"Sampling", "Shuffling", "No Repeats", "Input Selection",
-                  "No Repeats 2"});
+                  "No Repeats 2", "Shuffle and Repeat"});
     // This has distinct integer values.
     getParamQuantity(STYLE_PARAM)->snapEnabled = true;
 
@@ -214,7 +214,8 @@ struct Chances : Module {
                 "the appropriate output value");
     configInput(RESET_INPUT,
                 "Triggers here reset sequence state (forces reshuffle in "
-                "Shuffling, clears repeat memory in No Repeats)");
+                "Shuffling / Shuffle and Repeat, clears repeat memory in No "
+                "Repeats)");
     configOutput(OUT_OUTPUT,
                  "Emits values according to the relative chances set above");
     // Init with impossible values, to guarantee a refresh at the start.
@@ -372,8 +373,8 @@ struct Chances : Module {
 
     // Determine if we need to shuffle.
     int style = std::round(params[STYLE_PARAM].getValue());
-    if (style == 1) {
-      // In case we are just switching to Shuffled, better shuffle now.
+    if (style == 1 || style == 5) {
+      // In case we are just switching to a Shuffling style, better shuffle now.
       for (int c = 0; c < PORT_MAX_CHANNELS; ++c) {
         if (shuffled_index[c] < 0) {
           perform_shuffle(c);
@@ -427,7 +428,7 @@ struct Chances : Module {
       }
 
       if (reset_from_input) {
-        if (style == 1) {
+        if (style == 1 || style == 5) {
           perform_shuffle(curr_channel);
         } else if (style == 2) {
           last_output_value[curr_channel] = -100.0f;
@@ -455,8 +456,8 @@ struct Chances : Module {
         float out_val = 0.0f;
         bool has_val = false;
 
-        if (style == 1) {
-          // shuffling.
+        if (style == 1 || style == 5) {
+          // Shuffling (style 1) or Shuffle and Repeat (style 5).
           if (shuffled_samples[curr_channel].size() > 0) {
             if (shuffled_index[curr_channel] < 0) {
               perform_shuffle(curr_channel);
@@ -465,6 +466,11 @@ struct Chances : Module {
                 shuffled_samples[curr_channel].at(shuffled_index[curr_channel]);
             has_val = true;
             --shuffled_index[curr_channel];
+            if (style == 5 && shuffled_index[curr_channel] < 0) {
+              // Repeat the same shuffled order until RESET is received.
+              shuffled_index[curr_channel] =
+                  (int)shuffled_samples[curr_channel].size() - 1;
+            }
           }
         } else if (style == 2 && block_map.size() >= 2) {
           // No Repeats STYLE.

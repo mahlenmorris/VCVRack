@@ -1,5 +1,13 @@
 # Release Notes
 
+### 2.0.34
+#### ???
+
+* Chances module:
+* * Sometimes I find precisely tuning the knobs to be tedious, so I added twenty-one presets, with a variety of useful settings. One of them is a semi-random gate (or irregular clock).
+* * Added a new style, **Shuffle and Repeat**. Instead of reshuffling each time it finishes playing back the shuffled list, it will only reshuffle (and note any changes) when RESET is triggered. 
+
+
 ### 2.0.33
 #### December 20, 2026
 
