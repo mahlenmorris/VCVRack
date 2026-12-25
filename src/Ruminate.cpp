@@ -431,6 +431,9 @@ struct Ruminate : PositionedModule {
             break;
           case BOUNCING:
             playback_position = 2 * length - playback_position;
+            if (playback_position >= length) {
+              playback_position = std::nextafter((double)length, 0.0);
+            }
             currently_bouncing = !currently_bouncing;
             break;
           case STOPPING:
