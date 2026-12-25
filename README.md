@@ -247,7 +247,7 @@ Like **Shuffling**, each OUT channel has its own separate shuffled list.
 
 #### RESET Input
 As the name implies, resets the state of the value selection algorithm, if it has any. A trigger received by RESET does the following:
-* Sampling/Input Selection - no effect
+* Sampling / Input Selection - no effect
 * Shuffling / Shuffle and Repeat - forces an immediate reshuffle
 * No Repeats - forgets the most recently chosen value, allowing it to repeat on the next TRIG
 * No Repeats 2 - clears all weights.

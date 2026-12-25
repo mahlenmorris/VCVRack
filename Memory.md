@@ -7,8 +7,8 @@ recording medium (a Memory or MemoryCV) and playback and recording heads that mo
 
 * [Memory](#memory): The module containing the audio. Can be wiped clean
 and resized. *Always* the left-most module in any Memory ensemble.
-* [MemoryCV](#memorycv): The module containing the control voltage signals. Can be wiped clean
-and resized. *Always* the left-most module in any MemoryCV ensemble. Requires less RAM than a Memory.
+* [MemoryCV](#memorycv): The module containing control voltage signals. Can be wiped clean
+and resized. *Always* the left-most module in any MemoryCV ensemble. Requires less RAM than a Memory, and both L and R are polyphonic.
 * [Depict](#depict): Visualizes the contents of the Memory and the movement of the heads within it.
 * [Embellish](#embellish): Records stereo signals sent to it, but simultaneously plays back the
 audio signal under the head. This makes sound-on-sound, effects passes, and the building up of

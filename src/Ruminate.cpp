@@ -3,7 +3,6 @@
 #include "buffered.hpp"
 #include "plugin.hpp"
 
-
 struct Ruminate : PositionedModule {
   enum ParamId {
     BOUNCE_PARAM,  // No longer used, replaced by Ends Behavior menu item.
@@ -12,11 +11,23 @@ struct Ruminate : PositionedModule {
     ADJUST_PARAM,
     PLAY_BUTTON_PARAM,
     INIT_POSITION_PARAM,
+    RESET_BUTTON_PARAM,
     PARAMS_LEN
   };
-  enum InputId { PLAY_GATE_INPUT, SPEED_INPUT, ABS_POSITION_INPUT, INPUTS_LEN };
+  enum InputId {
+    PLAY_GATE_INPUT,
+    SPEED_INPUT,
+    ABS_POSITION_INPUT,
+    RESET_TRIG_INPUT,
+    INPUTS_LEN
+  };
   enum OutputId { NOW_POSITION_OUTPUT, LEFT_OUTPUT, RIGHT_OUTPUT, OUTPUTS_LEN };
-  enum LightId { CONNECTED_LIGHT, PLAY_BUTTON_LIGHT, LIGHTS_LEN };
+  enum LightId {
+    CONNECTED_LIGHT,
+    PLAY_BUTTON_LIGHT,
+    RESET_BUTTON_LIGHT,
+    LIGHTS_LEN
+  };
 
   // For Menu option.
   enum EndsBehavior { LOOPING, BOUNCING, STOPPING };
@@ -73,6 +84,9 @@ struct Ruminate : PositionedModule {
                      // use it.
 
   dsp::SchmittTrigger playTrigger;
+  dsp::SchmittTrigger resetTrigger;
+  bool reset_button_pressed = false;
+  int reset_light_countdown = 0;
 
   // To display timestamps correctly.
   double seconds = 0.0;
@@ -106,9 +120,15 @@ struct Ruminate : PositionedModule {
                  {"Silent", "Playing"});
     configParam(INIT_POSITION_PARAM, 0.f, 10.f, 0.f,
                 "Initial position (0 - 10V) when loading patch");
+    configSwitch(RESET_BUTTON_PARAM, 0, 1, 0,
+                 "Press to reset position to SET input (or 0.0V if unplugged)",
+                 {"Off", "On"});
 
     configInput(ABS_POSITION_INPUT,
                 "Resets position when changed; 0V -> bottom, 10V -> top,");
+    configInput(
+        RESET_TRIG_INPUT,
+        "Trigger to reset position to SET input (or 0.0V if unplugged)");
     configInput(SPEED_INPUT, "Playback speed (added to knob value)");
     configInput(PLAY_GATE_INPUT, "Gate to start/stop playing");
 
@@ -187,6 +207,7 @@ struct Ruminate : PositionedModule {
 
     // Randomize custom state variables.
     params[ADJUST_PARAM].setValue(0.0f);
+    params[RESET_BUTTON_PARAM].setValue(0.0f);
     // For fun, instead of picking a completely random speed, let's pick from a
     // just intonation scale. Reference:
     // https://en.m.wikipedia.org/wiki/Just_intonation#Diatonic_scale
@@ -237,6 +258,22 @@ struct Ruminate : PositionedModule {
           prev_abs_position = inputs[ABS_POSITION_INPUT].getVoltage();
           abs_changed = true;
         }
+      }
+
+      // Trigger input or button press forces a reset to ABS_POSITION_INPUT
+      // (or 0.0V if ABS_POSITION_INPUT is unconnected).
+      bool reset_trig_was_low = !resetTrigger.isHigh();
+      resetTrigger.process(
+          rescale(inputs[RESET_TRIG_INPUT].getVoltage(), 0.1f, 2.f, 0.f, 1.f));
+      bool reset_from_trig = reset_trig_was_low && resetTrigger.isHigh();
+
+      bool reset_btn_down = params[RESET_BUTTON_PARAM].getValue() > 0.5f;
+      bool reset_from_button = reset_btn_down && !reset_button_pressed;
+      reset_button_pressed = reset_btn_down;
+
+      if (reset_from_trig || reset_from_button) {
+        abs_changed = true;
+        reset_light_countdown = (int)(args.sampleRate / 10);
       }
 
       float slider_value = params[ADJUST_PARAM].getValue();
@@ -347,8 +384,11 @@ struct Ruminate : PositionedModule {
           // 10 -> move entirety of length of buffer in two seconds.
           movement = (slider_value / 20.0) * length / args.sampleRate;
         } else {
-          // We'll just move directly to the specified spot.
-          double abs = inputs[ABS_POSITION_INPUT].getVoltage();
+          // We'll just move directly to the specified spot (or 0.0V if
+          // ABS_POSITION_INPUT is not connected).
+          double abs = inputs[ABS_POSITION_INPUT].isConnected()
+                           ? inputs[ABS_POSITION_INPUT].getVoltage()
+                           : 0.0;
           // Correct for values outside of 0-10.
           while (abs < 0.0) {
             abs += 10.0;
@@ -359,6 +399,7 @@ struct Ruminate : PositionedModule {
           playback_position = (abs * length / 10.0);
           movement = 0.0;
           abs_changed = false;
+          use_initial_position = false;
         }
       }
 
@@ -464,8 +505,10 @@ struct Ruminate : PositionedModule {
         lights[PLAY_BUTTON_LIGHT].setBrightness(1.0f);
       } else {
         if (outputs_zero) {
-          int l_chans = buffer->cv_rate ? std::max(1, buffer->left_channels) : 1;
-          int r_chans = buffer->cv_rate ? std::max(1, buffer->right_channels) : 1;
+          int l_chans =
+              buffer->cv_rate ? std::max(1, buffer->left_channels) : 1;
+          int r_chans =
+              buffer->cv_rate ? std::max(1, buffer->right_channels) : 1;
           outputs[LEFT_OUTPUT].setChannels(l_chans);
           outputs[RIGHT_OUTPUT].setChannels(r_chans);
           outputs[LEFT_OUTPUT].clearVoltages();
@@ -476,6 +519,12 @@ struct Ruminate : PositionedModule {
     } else {
       // Can only be playing if connected.
       lights[PLAY_BUTTON_LIGHT].setBrightness(0.0f);
+    }
+    if (reset_light_countdown > 0) {
+      --reset_light_countdown;
+      lights[RESET_BUTTON_LIGHT].setBrightness(1.0f);
+    } else {
+      lights[RESET_BUTTON_LIGHT].setBrightness(0.0f);
     }
     lights[CONNECTED_LIGHT].setBrightness(connected ? 1.0f : 0.0f);
   }
@@ -492,6 +541,13 @@ struct RuminateWidget : ModuleWidget {
         mm2px(Vec(6.035, 97.087)), module, Ruminate::SPEED_INPUT));
     addParam(createParamCentered<RoundBlackKnob>(
         mm2px(Vec(19.05, 97.087)), module, Ruminate::SPEED_PARAM));
+
+    addInput(createInputCentered<ThemedPJ301MPort>(
+        mm2px(Vec(6.035, 19.0)), module, Ruminate::RESET_TRIG_INPUT));
+    addParam(
+        createLightParamCentered<VCVLightButton<MediumSimpleLight<WhiteLight>>>(
+            mm2px(Vec(19.05, 19.0)), module, Ruminate::RESET_BUTTON_PARAM,
+            Ruminate::RESET_BUTTON_LIGHT));
 
     addParam(createParamCentered<AdjustSlider>(mm2px(Vec(6.35, 43.0)), module,
                                                Ruminate::ADJUST_PARAM));
